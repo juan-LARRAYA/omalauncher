@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">Не хватает данных карты: %1$s. Они собираются в Linux с помощью mapas-datos.</string>
+    <string name="maps_center">По центру</string>
+    <string name="maps_exit">Выйти</string>
+    <string name="maps_start">Начать</string>
+</resources>

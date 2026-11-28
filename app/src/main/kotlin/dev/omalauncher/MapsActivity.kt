@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -152,7 +153,7 @@ class MapsActivity : ComponentActivity() {
         val missing = REQUIRED.filterNot { File(data, it).exists() }
         if (missing.isNotEmpty()) {
             log("faltan: $missing")
-            setContent { Box(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding().padding(24.dp)) { BasicText("Faltan los datos del mapa: ${missing.joinToString()}. Se arman en Linux con mapas-datos.") } }
+            setContent { Box(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding().padding(24.dp)) { BasicText(getString(R.string.maps_missing, missing.joinToString())) } }
             return
         }
         MapasCore.open(data.path)
@@ -438,7 +439,7 @@ class MapsActivity : ComponentActivity() {
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (!following) {
-                    BasicText("Centrar", Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(22.dp)).background(Color.White).clickable { follow() }
+                    BasicText(stringResource(R.string.maps_center), Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(22.dp)).background(Color.White).clickable { follow() }
                         .padding(horizontal = 22.dp, vertical = 11.dp), style = TextStyle(fontSize = 16.sp, color = Accent, fontWeight = FontWeight.Bold))
                 }
             }
@@ -446,7 +447,7 @@ class MapsActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BasicText(duration(d.seconds), style = TextStyle(fontSize = 23.sp, color = Accent, fontWeight = FontWeight.Bold))
                 BasicText("${distance(d.left)} · llegás ${LocalDateTime.now(ZONE).plusSeconds(d.seconds).format(CLOCK)}", Modifier.weight(1f), style = TextStyle(fontSize = 15.sp, color = Muted))
-                BasicText("Salir", Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFFC2410C)).clickable { stopDrive() }.padding(horizontal = 16.dp, vertical = 10.dp),
+                BasicText(stringResource(R.string.maps_exit), Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFFC2410C)).clickable { stopDrive() }.padding(horizontal = 16.dp, vertical = 10.dp),
                     style = TextStyle(fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Bold))
             }
         }
@@ -603,7 +604,7 @@ class MapsActivity : ComponentActivity() {
             if (t.canDrive) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(12.dp)).background(Accent).clickable { startDrive() }.padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center) {
-                    BasicText("Iniciar", style = TextStyle(fontSize = 18.sp, color = Color.White, fontWeight = FontWeight.Bold))
+                    BasicText(stringResource(R.string.maps_start), style = TextStyle(fontSize = 18.sp, color = Color.White, fontWeight = FontWeight.Bold))
                 }
             }
             for (s in t.steps) {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">Harita verileri eksik: %1$s. Linux içinde mapas-datos ile oluşturulur.</string>
+    <string name="maps_center">Ortala</string>
+    <string name="maps_exit">Çık</string>
+    <string name="maps_start">Başlat</string>
+</resources>

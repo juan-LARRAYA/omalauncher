@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">Thiếu dữ liệu bản đồ: %1$s. Dữ liệu được tạo trong Linux bằng mapas-datos.</string>
+    <string name="maps_center">Căn giữa</string>
+    <string name="maps_exit">Thoát</string>
+    <string name="maps_start">Bắt đầu</string>
+</resources>

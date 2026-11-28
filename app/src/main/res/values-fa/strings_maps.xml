@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">داده‌های نقشه کم است: %1$s. در Linux با mapas-datos ساخته می‌شود.</string>
+    <string name="maps_center">مرکز</string>
+    <string name="maps_exit">خروج</string>
+    <string name="maps_start">شروع</string>
+</resources>

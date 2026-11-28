@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">Data peta belum lengkap: %1$s. Dibuat di Linux dengan mapas-datos.</string>
+    <string name="maps_center">Tengah</string>
+    <string name="maps_exit">Keluar</string>
+    <string name="maps_start">Mulai</string>
+</resources>

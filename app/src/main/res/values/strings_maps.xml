@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">Map data is missing: %1$s. It is built in Linux with mapas-datos.</string>
+    <string name="maps_center">Center</string>
+    <string name="maps_exit">Exit</string>
+    <string name="maps_start">Start</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">Kartendaten fehlen: %1$s. Sie werden in Linux mit mapas-datos erstellt.</string>
+    <string name="maps_center">Zentrieren</string>
+    <string name="maps_exit">Beenden</string>
+    <string name="maps_start">Starten</string>
+</resources>

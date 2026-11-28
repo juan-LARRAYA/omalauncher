@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">بيانات الخريطة ناقصة: %1$s. تُبنى في Linux باستخدام mapas-datos.</string>
+    <string name="maps_center">توسيط</string>
+    <string name="maps_exit">خروج</string>
+    <string name="maps_start">ابدأ</string>
+</resources>

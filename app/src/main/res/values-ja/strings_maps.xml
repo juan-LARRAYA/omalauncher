@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">地図データがありません: %1$s。Linux で mapas-datos を使って作成します。</string>
+    <string name="maps_center">中央</string>
+    <string name="maps_exit">終了</string>
+    <string name="maps_start">開始</string>
+</resources>

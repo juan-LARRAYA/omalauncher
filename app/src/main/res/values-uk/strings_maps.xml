@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">Бракує даних карти: %1$s. Їх створюють у Linux за допомогою mapas-datos.</string>
+    <string name="maps_center">По центру</string>
+    <string name="maps_exit">Вийти</string>
+    <string name="maps_start">Почати</string>
+</resources>

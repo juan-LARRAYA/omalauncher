@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">缺少地图数据：%1$s。在 Linux 中用 mapas-datos 生成。</string>
+    <string name="maps_center">居中</string>
+    <string name="maps_exit">退出</string>
+    <string name="maps_start">开始</string>
+</resources>

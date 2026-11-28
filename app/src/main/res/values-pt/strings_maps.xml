@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maps_missing">Faltam os dados do mapa: %1$s. Eles são gerados no Linux com mapas-datos.</string>
+    <string name="maps_center">Centralizar</string>
+    <string name="maps_exit">Sair</string>
+    <string name="maps_start">Iniciar</string>
+</resources>
