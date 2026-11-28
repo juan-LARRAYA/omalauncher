@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.role.RoleManager
 import android.content.Intent
+import android.content.Context
 import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -21,32 +22,42 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import dev.omalauncher.linux.agentInvocation
+import dev.omalauncher.ui.BrowserPages
 import dev.omalauncher.ui.ImagePicker
-import dev.omalauncher.ui.MicPermission
+import dev.omalauncher.ui.WidgetAsks
 import dev.omalauncher.ui.Palette
 import dev.omalauncher.ui.SettingsPage
 import dev.omalauncher.theme.Style
 import dev.omalauncher.ui.KeyIndicated
+import dev.omalauncher.ui.LauncherDirection
 import dev.omalauncher.ui.keyPressed
 import dev.omalauncher.ui.keysFocused
 import dev.omalauncher.ui.keysStartAgain
 import dev.omalauncher.ui.movesFocus
-import dev.omalauncher.ui.panelOf
+import dev.omalauncher.ui.home.panelOf
 import dev.omalauncher.ui.LauncherStyle
 import dev.omalauncher.ui.SystemBarsEffect
 import dev.omalauncher.ui.applySystemBars
 import dev.omalauncher.ui.showStatusBar
-import dev.omalauncher.ui.LauncherRoot
-import dev.omalauncher.ui.LauncherState
-import dev.omalauncher.ui.PromptRequest
+import dev.omalauncher.ui.home.LauncherRoot
+import dev.omalauncher.ui.home.LauncherState
+import dev.omalauncher.ui.home.PromptRequest
 import dev.omalauncher.widgets.market.Share
+import dev.omalauncher.storage.LauncherData
+import dev.omalauncher.system.AppLanguage
 
 /** The home screen: widgets, pinned apps and the drawer; Linux windows open as their own tasks. */
 class MainActivity : ComponentActivity() {
     private val runtime get() = (application as App).runtime
     private val state = LauncherState()
     private val imagePicker = ImagePicker(this) { runtime }
-    private val mic = MicPermission(this)
+    private val asks = WidgetAsks(this)
+
+    /** In the language picked in settings. */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        AppLanguage.applyTo(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,7 +71,7 @@ class MainActivity : ComponentActivity() {
         runtime.start()
         state.onSettings = { page, homePage -> runtime.openSettings(page, homePage) }
         setContent {
-            KeyIndicated { LauncherRoot(runtime, state) }
+            KeyIndicated { LauncherDirection { LauncherRoot(runtime, state) } }
             SystemBarsEffect(this@MainActivity)
             // A face whose statusBar is false takes the status bar's room too.
             val fullScreen by remember { derivedStateOf { state.fullScreen && runtime.widgets.openScreen == null } }
@@ -96,7 +107,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun handleDebugExec(intent: Intent) {
         if (!BuildConfig.DEBUG) return
-        intent.getStringExtra("exec")?.let(runtime::launch)
+        intent.getStringExtra("exec")?.let(runtime::launchApp)
         intent.getStringExtra("theme")?.let { name ->
             lifecycleScope.launch {
                 snapshotFlow { runtime.themes.loaded }.first { it }
@@ -138,7 +149,7 @@ class MainActivity : ComponentActivity() {
         away = false
         runtime.wm.focus(null)
         runtime.keyboard.imagePicker = imagePicker
-        runtime.dictation.askMic = mic::ask
+        asks.resumed(runtime)
         removeStaleWindowTasks()
         // Made the default home app (or no longer it) while away: only then does Android show us pinned shortcuts.
         runtime.androidApps.checkShortcutAccess()
@@ -213,6 +224,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         runtime.widgets.homeStarted()
         runtime.screenStarted()
+        BrowserPages.started(true)
     }
 
     /** A terminal tile's keys held as home goes, like Super, would stay down for it: Android sends their lift elsewhere. */
@@ -220,7 +232,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         runtime.keyboard.releaseHeld()
         if (runtime.keyboard.imagePicker === imagePicker) runtime.keyboard.imagePicker = null
-        runtime.dictation.askMic = null
+        asks.paused(runtime)
     }
 
     override fun onStop() {
@@ -231,6 +243,8 @@ class MainActivity : ComponentActivity() {
         runtime.usage.settle()
         runtime.widgets.homeStopped()
         runtime.screenStopped()
+        // Every Browser page's script waits, the ones on pages home isn't drawing too.
+        BrowserPages.started(false)
     }
 
     private fun shortcut(keyCode: Int): Boolean {

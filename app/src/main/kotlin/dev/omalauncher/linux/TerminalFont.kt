@@ -1,10 +1,12 @@
 package dev.omalauncher.linux
 
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.omalauncher.R
 import dev.omalauncher.theme.Style
 import dev.omalauncher.theme.StyleStore
 import dev.omalauncher.wayland.XdgToplevel
@@ -100,13 +102,19 @@ class TerminalFont(
         appId: String,
         command: String?,
     ): String {
-        val fit = if (command == "btop") fitting(BTOP_COLUMNS, widthPx, scale, size) else size
-        if (fit >= size) {
+        val fit = sizeOf(command)
+        if (fit == null) {
             ownSize -= appId
             return ""
         }
         ownSize += appId
         return " -o " + shellQuote("main.font=$family:size=${format(fit)}")
+    }
+
+    /** The point size of its own [command]'s terminal opens at, as in [optionFor], or null for [size]. */
+    fun sizeOf(command: String?): Double? {
+        val fit = if (command == "btop") fitting(BTOP_COLUMNS, widthPx, scale, size) else size
+        return fit.takeIf { it < size }
     }
 
     /** Whether [appId]'s terminal was opened at a size of its own by [optionFor]. */
@@ -132,7 +140,10 @@ class TerminalFont(
     fun columns(widthPx: Int) = columns(widthPx, scale, size)
 
     /** The pixels an em takes in new terminals: [size] at foot's scale. */
-    val emPx get() = (size * PX_PER_PT * scale).toFloat()
+    val emPx get() = emPx(size)
+
+    /** The pixels an em of [points] takes at foot's scale. */
+    fun emPx(points: Double) = (points * PX_PER_PT * scale).toFloat()
 
     /** foot.ini's pad in pixels, on each side. */
     val padPx get() = PAD * scale
@@ -233,14 +244,14 @@ class TerminalFont(
 enum class TerminalText(
     /** What launchers before style.toml saved. */
     val id: String,
-    val label: String,
+    @StringRes val label: Int,
     val em: Float,
 ) {
-    Smaller("smaller", "smaller", 10f),
+    Smaller("smaller", R.string.style_text_smaller, 10f),
 
     /** The launcher's 12sp minimum: ~55 columns on a phone in portrait. */
-    Default("default", "default", 12f),
-    Larger("larger", "larger", 14f),
+    Default("default", R.string.style_text_default, 12f),
+    Larger("larger", R.string.style_text_larger, 14f),
     ;
 
     companion object {

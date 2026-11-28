@@ -1,13 +1,16 @@
 package dev.omalauncher.linux
 
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.omalauncher.R
 import dev.omalauncher.upgrade.Versioned
 import dev.omalauncher.upgrade.mapObjects
 import dev.omalauncher.upgrade.strings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,7 +37,7 @@ data class PendingUpdates(
     val packages: List<String>,
     val tools: List<ToolUpdate>,
     val checkedAt: Long,
-    val error: String? = null,
+    @StringRes val error: Int? = null,
 ) {
     val count get() = packages.size + tools.size
 }
@@ -107,7 +110,7 @@ class SystemUpdates(
         val now = System.currentTimeMillis()
         if (code != 0 || "#pacman-error" in text) {
             Log.w(TAG, "check failed ($code): ${text.takeLast(300)}")
-            return PendingUpdates(pending?.packages.orEmpty(), pending?.tools.orEmpty(), pending?.checkedAt ?: 0L, error = "couldn't reach the mirrors")
+            return PendingUpdates(pending?.packages.orEmpty(), pending?.tools.orEmpty(), pending?.checkedAt ?: 0L, error = R.string.linux_updates_unreachable)
         }
         val packages =
             text
@@ -141,29 +144,34 @@ class SystemUpdates(
         runCatching { Versioned.writeFile(file, VERSION, data) }
     }
 
-    /** Upgrades everything: a full pacman sync, then mise's tools. Returns whether it worked. */
+    /** Upgrades everything: a full pacman sync, then mise's tools and the agents with their own updater. Returns whether it worked. */
     suspend fun updateAll(): Boolean {
         if (job is JobState.Working) return false
-        val (ok, _) = proot.trackedJob("updating", UPDATE_SCRIPT, pacman.lock) { job = it }
+        // mise's too, as agents install and remove with it: mise's first, as agent jobs never take pacman's.
+        job = JobState.Working(R.string.linux_job_waiting, emptyList())
+        val (ok, _) = agents.lock.withLock { proot.trackedJob(R.string.linux_job_updating, UPDATE_SCRIPT, pacman.lock) { job = it } }
         // Agents may have changed, and what's left to update is worth knowing either way.
         withContext(Dispatchers.IO) { agents.load() }
         check(force = true)
         return ok
     }
 
-    private companion object {
-        const val VERSION = 1
+    internal companion object {
+        private const val VERSION = 1
 
         /**
          * pacman against a private copy of the sync databases in /tmp (what checkupdates does,
          * without fakeroot): the real ones stay as they are, so this can't cause a partial
-         * upgrade and never waits on pacman's lock. Then mise, if it's installed.
+         * upgrade and never waits on pacman's lock. Then mise, if it's installed. A check Android killed
+         * leaves its own lock behind in /tmp, which outlives it until Linux restarts; [check] never runs
+         * two at once, so a lock no pacman holds is that leftover and goes (#322).
          */
         val CHECK_SCRIPT =
             """
             t=/tmp/omalauncher-updates
             mkdir -p "${'$'}t"
             ln -sfn /var/lib/pacman/local "${'$'}t/local"
+            pgrep -x pacman >/dev/null || rm -f "${'$'}t/db.lck"
             if pacman -Sy --dbpath "${'$'}t" --logfile /dev/null >/dev/null 2>&1; then
               echo '#pacman'
               pacman -Qu --dbpath "${'$'}t" 2>/dev/null
@@ -183,6 +191,6 @@ class SystemUpdates(
         val UPDATE_SCRIPT =
             "pacman -Syyu --noconfirm && $CLEAN_PACMAN_CACHE && " +
                 "if command -v mise >/dev/null; then $MISE_SELF_UPDATE && $MISE_NODE_FOR_AGENTS && mise upgrade; " +
-                "ok=\$?; $MISE_PRUNE; $MISE_CLEANUP; [ \$ok -eq 0 ]; fi"
+                "ok=\$?; $MISE_PRUNE; $MISE_CLEANUP; [ \$ok -eq 0 ]; fi && $OWN_UPDATES"
     }
 }

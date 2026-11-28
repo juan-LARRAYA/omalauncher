@@ -9,7 +9,7 @@ when lists reorder), and `let x = ...` inside any node.
 | node | properties |
 |---|---|
 | `Column` | `gap` (dp, default 4), `align: start/center/end`, `justify: start/center/end/spaceBetween/spaceAround/spaceEvenly`, `scroll: true`, `lazy: true` (scrolls, and a `for` right inside builds its rows only as they come into view, so a list of hundreds opens as fast as a short one; give it a height to fill, such as `weight: 1`, since inside a scrolling Column it builds everything, owl 11), `reverse: true` with `lazy` (lists from the end: the first item at the bottom, as search results sit right above a bar; when its items change it scrolls back to the first, owl 11) |
-| `Row` | `gap` (8), `align: top/center/bottom`, `justify`, `wrap: true` |
+| `Row` | `gap` (8), `align: top/center/bottom`, `justify`, `wrap: true`, `scroll: true` (as wide as its nodes, scrolling sideways when that's wider than its room, like the strip's apps; not with `wrap`, owl 24) |
 | `Flow` | a Row that wraps to new lines |
 | `Box` | stacks children on top of each other; `align: center/top/bottom/start/end/topStart/topEnd/bottomStart/bottomEnd` |
 | `Grid` | `columns` (2), `gap`, `lazy: true` (as Column's: scrolls, and builds the cells of a `for` right inside as they come into view, owl 11), `reverse` as Column's; children fill cells left to right |
@@ -18,14 +18,15 @@ when lists reorder), and `let x = ...` inside any node.
 | `Progress` | `value`, `max` (100), `color`, `track` |
 | `Ring` | circular progress: `value`, `max` (1), `color`, `track`, `thickness` (6), `start`/`sweep` (degrees; `start: 225; sweep: 270` makes a gauge). 64 dp unless sized |
 | `Sparkline` | `values` (a list, usually a `history`), `min` (0), `max`, `color`, `area: true` or a color, `thickness` |
-| `Image` | `src`: an `asset`, a path in this system (`"~/pics/a.png"`), an `https://` URL (owl 8, see Images from the web) or an Android app's icon (`"app:org.pkg"`, as the drawer shows it, badge included; a silhouette in the foreground color with monochrome icons; `"app:org.pkg@work"` and `"@clone"` ask for the copy in a work profile or the clone, owl 7), or any app's icon by its `android.recent` key (`"icon:l:foot"`, Linux and owl apps and shortcuts too; `android.recent` and `android.agents` give it as `icon`), `fit: contain/cover/fill`, `tint`, `label` (what screen readers say for it, owl 11) |
+| `Image` | `src`: an `asset`, a path in this system (`"~/pics/a.png"`), an `https://` URL (owl 8, see Images from the web) or an Android app's icon (`"app:org.pkg"`, as the drawer shows it, badge included; a silhouette in the foreground color with monochrome icons; `"app:org.pkg@work"` and `"@clone"` ask for the copy in a work profile or the clone, owl 7), or any app's icon by its `android.recent` key (`"icon:l:foot"`, Linux and owl apps and shortcuts too; `android.recent` and `android.agents` give it as `icon`), or its silhouette whatever the icon style (`"mask:l:foot"`, to `tint` any color; `android.drawer` and `android.strip` give it as `mask`, owl 24), `fit: contain/cover/fill`, `tint`, `label` (what screen readers say for it, owl 11) |
 | `Canvas` | free drawing, see docs/drawing.md. Fills the space unless sized |
 | `Shader` | an AGSL shader, see docs/drawing.md. Fills the space unless sized |
 | `Spacer` | empty space: `size`, `width`, `height` or `weight` |
 | `Slider` | a horizontal slider: `value`, `min` (0), `max` (100), `step`, `color`, `track`, `live`. `onChange` gets the chosen `value` when the finger lifts, or at every step while dragging with `live: true`. With keys, Left and Right step it by `step`, else a twentieth of the range (a hundredth with Shift), each step sent to `onChange`. Full width and 28 dp tall unless sized (owl 4) |
-| `Input` | a one-line text field: `text` (what it shows; replaces what's typed when it changes), `placeholder`, `color`, `fontSize`, `clear: true` (empty it after submitting), `underline: false` (no line under it, for a field inside a frame of its own, owl 10), `password: true` (dots for what's typed, and a keyboard that neither suggests nor learns it, owl 12), `focus: true` (focus it and raise the keyboard when the screen opens, or when `focus` turns true; only in a `screen { }`, owl 6). `onChange` gets the text as `value` as it's typed, `onSubmit` when the keyboard's send key is pressed (owl 4) |
+| `Input` | a text field, one line unless `lines` says more: `text` (what it shows; replaces what's typed when it changes), `placeholder`, `color`, `fontSize`, `clear: true` (empty it after submitting), `underline: false` (no line under it, for a field inside a frame of its own, owl 10), `password: true` (dots for what's typed, and a keyboard that neither suggests nor learns it, owl 12), `focus: true` (focus it and raise the keyboard when the screen opens, or when `focus` turns true; only in a `screen { }`, owl 6), `lines: 6` (wraps what's typed and grows with it up to 6 lines, then scrolls inside, as a chat's message box; `value` carries the `\n`s. Without `onSubmit`, Enter starts a new line; with it, Enter and the keyboard's send key submit and Shift+Enter starts a new line, so for newlines typed on the soft keyboard too, leave `onSubmit` out and send from a `Button`; a `password` stays one line; owl 18). `onChange` gets the text as `value` as it's typed, `onSubmit` when the keyboard's send key is pressed (owl 4) |
 | `Popup` | a menu over everything, the tile, the bar and other tiles, at the start of the node that holds it: `position: below` (the default) or `above`, kept on screen and on the other side when there's no room, `gap`, `align`. Show it with `visible`; a tap outside it or Back runs `onDismiss`, which it must have, so it can close: `Box { Text { text: "menu"; onTap: open = true }  Popup { visible: open; onDismiss: open = false; … } }`. Framed like the launcher's menus unless it has a `background` or `border`. It takes no room where it's written (owl 10) |
 | `Terminal` | a live terminal (foot) in the tile: `command` (default: the login shell), `fontSize` (points; foot.ini has 8). Fills the space unless sized. See below |
+| `Browser` | a web page in the tile, drawn by Android's WebView: `url` (https, at a host written in the file), `js: true` (script on), `zoom` (text size, 1 by default). `onNavigate`, `onTitle` and `onProgress` follow the page, and `web("back")` steers it. Two at most, on a widget's tile or a face, never in a `for` or a component. Fills the space unless sized. See docs/browser.md (owl 18) |
 
 Every node also takes:
 
@@ -44,7 +45,14 @@ Every node also takes:
   every touch, the start of a scroll too, so in a list or anything else that scrolls, `onTap` is the one for a tap. With
   `repeats: true`, `onPress` runs again while the finger stays down, after 400 ms and then every 50 ms, as a keyboard's
   keys repeat: `repeat` is 0 for the press and counts up from there; `Slider` and `Input` also take
-  `onChange`, and `Input` `onSubmit`, both with `value`; `Popup` takes `onDismiss`. In pages, apps and a widget's `screen { }`,
+  `onChange`, and `Input` `onSubmit`, both with `value`; `Popup` takes `onDismiss`; a Column with `scroll` or `lazy`, or a
+  Grid with `lazy`, takes `onPull`, run when it's pulled down past its top and let go there: `onPull: refresh()`. The
+  launcher draws the refresh icon coming down with the pull and spins it while the sources fetch (owl 17). `onTouch` (owl 22) sees
+  every finger at once, for a game's two thumbs: it runs as any finger goes down, moves or lifts, with `touches`, the
+  fingers down as `{id, x, y, startX, startY}` (where each went down), and `[]` once the last one lifts. Keep it in a state,
+  `onTouch: fingers = touches`, and read it in `every frame`: a joystick is where a finger went down and how far it's
+  moved from there, `first(fingers)`, and a second finger can be on a button at the same time (see `examples/sunset-heist`).
+  A node with `onTouch` keeps the moves, so nothing around it scrolls with them. In pages, apps and a widget's `screen { }`,
   `onLongPress` (with `x`, `y`, owl 10); on a tile, long-press belongs to the home screen, which uses it
   to move and resize tiles. A node with `onTap` or `onLongPress` ripples from where it's pressed, within its `radius`, in apps, panels, faces and screens; on a widget's tile and in a key bar it stays still.
   `ripple: false` (owl 14) leaves one still anywhere, for a node that shows its press itself, as with `onPress`.
@@ -249,8 +257,9 @@ widget "shell" {
   outside it, Back or another page lets go. The ⌨ button toggles the soft keyboard,
   and a tap on the line with the terminal's cursor (its prompt) brings it back.
 - The terminal keeps running while its page is off screen. It ends when the widget
-  is removed or its file changes. When `command` exits, the tile offers a restart;
-  use `"btop; exec bash"` to fall back to a shell.
+  is removed or its file changes. When `command` exits, it stays stopped until you
+  tap the restart hint, even after leaving and returning to its page. Use
+  `"btop; exec bash"` to fall back to a shell.
 - `padding: 0` lets the terminal fill the tile's frame.
 - Its background is see-through: the tile's glass (`widgets.opacity` in style.toml), or a `background`
   behind it, shows where the program leaves the terminal's own. Cells a program colors, like a status line, stay solid.

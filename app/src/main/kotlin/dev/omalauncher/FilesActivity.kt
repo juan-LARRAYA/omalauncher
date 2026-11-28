@@ -5,14 +5,13 @@ import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.omalauncher.ui.FilesScreen
+import dev.omalauncher.ui.files.FilesScreen
 
 /** The Files app for the Linux file system: its own task and Recents card, opened from the drawer or `omarchy-files` in a terminal. */
 class FilesActivity : InstantActivity() {
     private var startPath by mutableStateOf(DEFAULT_PATH)
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    override fun create(savedInstanceState: Bundle?) {
         // Files shows the Linux file system; without Linux (e.g. a Recents card from before it was removed) there's nothing to show.
         if (!runtime.bootstrap.wanted) {
             finishAndRemoveTask()

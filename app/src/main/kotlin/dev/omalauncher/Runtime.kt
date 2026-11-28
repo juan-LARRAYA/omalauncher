@@ -23,27 +23,40 @@ import dev.omalauncher.linux.AudioBridge
 import dev.omalauncher.linux.Bootstrap
 import dev.omalauncher.linux.EDIT_COMMAND
 import dev.omalauncher.linux.FILES_COMMAND
+import dev.omalauncher.linux.TERMINAL_COMMAND
+import dev.omalauncher.linux.VOICE_COMMAND
 import dev.omalauncher.linux.Gpu
 import dev.omalauncher.linux.LinuxApp
 import dev.omalauncher.linux.MicBridge
+import dev.omalauncher.linux.LinuxDns
+import dev.omalauncher.linux.LinuxState
 import dev.omalauncher.linux.OpenBridge
+import dev.omalauncher.linux.PhoneBridge
+import dev.omalauncher.linux.ComputerLink
+import dev.omalauncher.linux.DeviceSync
 import dev.omalauncher.linux.Pacman
 import dev.omalauncher.linux.Proot
+import dev.omalauncher.linux.SessionBus
 import dev.omalauncher.linux.SystemUpdates
 import dev.omalauncher.linux.LauncherFont
 import dev.omalauncher.linux.TerminalFont
 import dev.omalauncher.linux.bundledIcons
 import dev.omalauncher.linux.defaultApps
+import dev.omalauncher.linux.rootFlags
 import dev.omalauncher.linux.matches
 import dev.omalauncher.linux.run
 import dev.omalauncher.linux.shellQuote
 import dev.omalauncher.theme.Style
 import dev.omalauncher.theme.StyleStore
 import dev.omalauncher.theme.ThemeStore
-import dev.omalauncher.ui.Gestures
+import dev.omalauncher.ui.home.Gestures
 import dev.omalauncher.ui.KeyboardBridge
-import dev.omalauncher.ui.SettingsPage
-import dev.omalauncher.ui.TerminalTiles
+import dev.omalauncher.ui.settings.SettingsPage
+import dev.omalauncher.voice.Speaker
+import dev.omalauncher.voice.VoiceSession
+import dev.omalauncher.ui.home.TerminalTiles
+import dev.omalauncher.ui.terminal.TerminalWindows
+import dev.omalauncher.terminal.TerminalLibrary
 import dev.omalauncher.ui.WindowManager
 import dev.omalauncher.ui.bitmapMask
 import dev.omalauncher.ui.Palette
@@ -61,6 +74,9 @@ import dev.omalauncher.widgets.WidgetSpec
 import dev.omalauncher.widgets.app
 import dev.omalauncher.widgets.lang.Program
 import dev.omalauncher.widgets.runtime.Dictation
+import dev.omalauncher.widgets.runtime.PhoneLocation
+import dev.omalauncher.widgets.runtime.PhoneCalendar
+import dev.omalauncher.widgets.runtime.NotificationDots
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +90,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
+import dev.omalauncher.apps.AndroidAppCatalog
+import dev.omalauncher.apps.AppUsage
+import dev.omalauncher.apps.androidAppKey
+import dev.omalauncher.apps.androidShortcutKey
+import dev.omalauncher.linux.LinuxAppCatalog
+import dev.omalauncher.storage.LauncherData
+import dev.omalauncher.storage.PhoneFolders
 
 /**
  * Process-wide state: the launcher (themes, widgets, Android apps) and the
@@ -97,15 +120,55 @@ class Runtime(
     val usage = AppUsage(context)
     val themes = ThemeStore(context, proot, style, isLinux = { linux }, onConfigChanged = ::syncGuest)
     private val audio = AudioBridge(proot, MicBridge(context, proot))
-    private val openBridge = OpenBridge(context, proot, onOpenFiles = ::openFiles, onEdit = ::edit)
-    val agents = AgentStore(proot, onChanged = ::syncGuest)
+    private val sessionBus = SessionBus(proot)
+    private val openBridge = OpenBridge(context, proot, onOpenFiles = ::openFiles, onOpenVoice = ::openVoice, onEdit = ::edit)
+    val agents = AgentStore(proot, text = { id, arg -> context.getString(id, arg) }, onChanged = ::syncGuest)
     val pacman = Pacman(context, proot)
     val widgets = WidgetEngine(context, proot, this)
 
     /** Widgets' speech(...) and android.speech. */
     val dictation = Dictation(context)
+
+    /** Widgets' location("request") and android.location. */
+    val location = PhoneLocation(context)
+
+    /** Widgets' android.calendar, calendar("request") and calendar("open"). */
+    val calendar = PhoneCalendar(context)
+
+    /** The phone's folders the user let Linux reach: in Files, and through `omalauncher`. */
+    val phoneFolders = PhoneFolders(context)
+
+    /** `omalauncher` in the guest (and `phone`, its old name): location, calendar and AirPods for agents, as far as widgets were allowed them; the phone folders. */
+    private val phoneBridge by lazy { PhoneBridge(context, proot, location, calendar, { widgets.airpods }, phoneFolders, { computerLink }, { deviceSync }, scope) }
+
+    /** Computers linked to the phone (the Omarchy plugin): they change its widgets and theme over SSH to the guest. */
+    val computerLink: ComputerLink by lazy { ComputerLink(context, proot, widgets, themes, scope, { deviceSync.devices.isNotEmpty() }).also { it.onPauseChanged = { deviceSync.pauseChanged() } } }
+
+    /** The devices this phone follows (another phone): the other half of [computerLink]. */
+    val deviceSync: DeviceSync by lazy { DeviceSync(context, proot, { computerLink.phoneId }, { computerLink.paused }, scope) }
+
+    /** The voice screen's replies, in the phone's voice. */
+    val speaker = Speaker(context)
+
+    /** A spoken conversation with a coding agent: the voice screen's (VoiceActivity). */
+    private val voiceSession = lazy { VoiceSession(context, proot, agents, speaker) }
+    val voice by voiceSession
+
+    init {
+        // Not started just for this: a Voice that never ran has nothing to stop.
+        agents.release = { agent -> voiceSession.isInitialized() && voice.release(agent.bin) }
+    }
     val updates = SystemUpdates(proot, pacman, agents)
+
+    /** A newer launcher: on Google Play in the play build, on GitHub releases in the foss build. */
+    val launcherUpdates = LauncherUpdates(context)
+
+    /** Messages from the developer, shown on home. */
+    val announcements = dev.omalauncher.net.Announcements(context)
     val gpu = Gpu(context, proot, pacman)
+
+    /** The guest's resolv.conf, on the phone's DNS servers while Linux is up. */
+    private val dns = LinuxDns(context, proot.rootfs)
 
     /** The launcher's own provided files (default widgets, their docs); see [Provisioner]. */
     private val launcherFiles = Provisioner(proot.filesDir, LauncherData.LAUNCHER_MANIFEST, listOf(widgets::managed, style::managed))
@@ -117,8 +180,13 @@ class Runtime(
             LauncherData.GUEST_MANIFEST,
             listOf(
                 { defaultApps(proot.applications) },
+                { rootFlags(proot.home) },
                 { bundledIcons(context, proot.home) },
                 openBridge::managed,
+                { phoneBridge.managed() },
+                { computerLink.managed() },
+                { deviceSync.managed() },
+                proot::managed,
                 pacman::managed,
                 agents::managed,
                 themes::managed,
@@ -131,6 +199,9 @@ class Runtime(
     private val scope =
         CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> Log.e(TAG, "background job failed", e) })
     val crashWatch = CrashWatch(context, scope)
+
+    /** The built-in terminal's windows, where style.toml's terminal.built-in has new terminals open in it. */
+    val terminalWindows = TerminalWindows(proot, scope)
     private var started = false
     private var prepared = false
 
@@ -144,15 +215,41 @@ class Runtime(
         private set
 
     /** Linux is installed and its services run: guest commands (like the update check) can go. */
-    private var linux = false
+    private var linux by mutableStateOf(false)
 
-    /** The Linux install and removal; one at a time. */
+    /** Whether Linux is up: false while it starts, and while it's stopped or not installed. */
+    val linuxRunning get() = linux
+
+    /** The Linux install and removal, its stop and start; one at a time. */
     private var linuxJob: Job? = null
+
+    /**
+     * Linux is installed but stopped in settings: no guest process runs, there's no foreground service, and it stays
+     * so across restarts until it's started there. Features that need Linux send the user there, as without one.
+     */
+    var linuxStopped by mutableStateOf(prefs.getBoolean(LINUX_STOPPED, false))
+        private set
+
+    private fun saveStopped(stopped: Boolean) {
+        linuxStopped = stopped
+        prefs.edit().putBoolean(LINUX_STOPPED, stopped).apply()
+    }
 
     init {
         crashWatch.start()
+        proot.stopped = linuxStopped
         // Saved, so removing Linux later doesn't bring the first-run screen back.
         if (launcherReady) prefs.edit().putBoolean(SETUP_DONE, true).apply()
+        // Android's share sheet lists Linux only while it's installed; ShareInActivity's alias starts off
+        scope.launch {
+            bootstrap.state.collect { state ->
+                when (state) {
+                    LinuxState.Installed -> ShareInActivity.listedInShareSheet(context, true)
+                    LinuxState.NotInstalled, LinuxState.Removing -> ShareInActivity.listedInShareSheet(context, false)
+                    else -> Unit
+                }
+            }
+        }
         themes.loadPalette()
         // An agent or the user edited style.toml; the rest of the style is read where it's drawn.
         style.onExternalChange = { old, new ->
@@ -172,6 +269,11 @@ class Runtime(
         }
         // An uninstalled app leaves home with its package. No sweep at start: package visibility and disabled apps make "missing" unreliable.
         androidApps.onRemoved = { pkg -> dropPinned { it.component?.packageName == pkg } }
+        // Read before start, so the first load draws the pack's icons rather than drawing every icon twice.
+        androidApps.iconPack = style.style[Style.ICON_PACK]
+        scope.launch {
+            snapshotFlow { style.style[Style.ICON_PACK] }.drop(1).collect { androidApps.iconPack = it }
+        }
         androidApps.start()
         // Omarchy's Super bindings inside Linux windows; the home screen handles its own (see MainActivity).
         keyboard.onShortcut = { code ->
@@ -188,20 +290,32 @@ class Runtime(
             // Recents uses the activity's manifest label, not the task description's; see the aliases in the manifest.
             val window = wm.windowByHandle(handle)
             val name = window?.let { displayName(it.appId, it.title) }
-            val activity =
-                when (name) {
-                    "Terminal" -> "TerminalWindow"
-                    "btop" -> "BtopWindow"
-                    else -> agentOf(window?.appId.orEmpty(), name)?.windowAlias ?: "LinuxWindowActivity"
-                }
-            InstantActivity.startInstantly(
-                context,
-                Intent()
-                    .setClassName(context, "dev.omalauncher.$activity")
-                    .setData(Uri.parse("omarchy://window/$handle"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
-            )
+            openWindowTask(name, agentOf(window?.appId.orEmpty(), name), "omarchy://window/$handle")
         }
+    }
+
+    /**
+     * Opens a window's own task: LinuxWindowActivity, or the alias whose manifest label is [name] (Recents shows that
+     * label, not the task description's), at [uri], which says the window.
+     */
+    private fun openWindowTask(
+        name: String?,
+        agent: Agent?,
+        uri: String,
+    ) {
+        val activity =
+            when (name) {
+                "Terminal" -> "TerminalWindow"
+                "btop" -> "BtopWindow"
+                else -> agent?.windowAlias ?: "LinuxWindowActivity"
+            }
+        InstantActivity.startInstantly(
+            context,
+            Intent()
+                .setClassName(context, "dev.omalauncher.$activity")
+                .setData(Uri.parse(uri))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
+        )
     }
 
     /** The launcher first (it never waits for Linux), then Linux if it's installed or an install was started. */
@@ -222,7 +336,19 @@ class Runtime(
             style.start()
             // On the first-run screen the download is the screen's job, with progress.
             if (launcherReady) scope.launch { themes.ensureRelease() }
-            if (bootstrap.wanted) runLinux { bootstrap.run() } else bootstrap.run()
+            when {
+                !bootstrap.wanted -> bootstrap.run()
+                // Stopped in settings, it stays stopped: no service, no guest command, until it's started there.
+                linuxStopped && bootstrap.installedWhileStopped() -> Unit
+                else -> {
+                    // Stopped mid-install can't happen through settings; an install always goes on.
+                    if (linuxStopped) {
+                        saveStopped(false)
+                        proot.stopped = false
+                    }
+                    runLinux { bootstrap.run() }
+                }
+            }
         }
     }
 
@@ -237,7 +363,7 @@ class Runtime(
     fun installLinux(agents: List<Agent>) = runLinux { bootstrap.install(agents) }
 
     /** Continues a failed install, or a failed update of an installed system. */
-    fun retryLinux() = runLinux { bootstrap.run() }
+    fun retryLinux() = if (linuxStopped) startLinux() else runLinux { bootstrap.run() }
 
     /** Stops an install that hasn't completed, running or failed, and deletes what it downloaded and unpacked. */
     fun cancelLinux() {
@@ -256,17 +382,54 @@ class Runtime(
     /** Runs [work] with the foreground service up, so it goes on outside the app; then starts Linux if it's installed. */
     private fun runLinux(work: suspend () -> Unit) {
         if (linuxJob?.isActive == true) return
+        linuxJob = scope.launch { withService(work) }
+    }
+
+    private suspend fun withService(work: suspend () -> Unit) {
+        setService(true)
+        withContext(Dispatchers.IO) {
+            if (!prepared) {
+                proot.prepare()
+                prepared = true
+            }
+        }
+        work()
+        if (bootstrap.isInstalled) onLinuxReady() else setService(false)
+    }
+
+    /**
+     * Stops an installed Linux without deleting anything: every guest process ends (Linux apps, terminals, agents,
+     * widgets' commands) and the foreground service goes. It stays stopped across restarts, until [startLinux].
+     */
+    fun stopLinux() {
+        if (linuxStopped || !bootstrap.isInstalled) return
+        saveStopped(true)
+        // After a start still under way, which would bring it up again.
+        val before = linuxJob
         linuxJob =
             scope.launch {
-                setService(true)
-                withContext(Dispatchers.IO) {
-                    if (!prepared) {
-                        proot.prepare()
-                        prepared = true
-                    }
-                }
-                work()
-                if (bootstrap.isInstalled) onLinuxReady() else setService(false)
+                before?.join()
+                linux = false
+                widgets.linuxChanged(false)
+                audio.stop()
+                sessionBus.stop()
+                computerLink.linuxChanged(false)
+                deviceSync.linuxChanged(false)
+                withContext(Dispatchers.IO) { proot.stop() }
+                setService(false)
+            }
+    }
+
+    /** Starts a Linux stopped with [stopLinux]: as at launch, with update steps that waited. */
+    fun startLinux() {
+        if (!linuxStopped) return
+        saveStopped(false)
+        val before = linuxJob
+        linuxJob =
+            scope.launch {
+                before?.join()
+                proot.stopped = false
+                withService { bootstrap.run() }
             }
     }
 
@@ -282,6 +445,9 @@ class Runtime(
                 launcherFont.forget()
                 widgets.linuxChanged(false)
                 audio.stop()
+                sessionBus.stop()
+                computerLink.linuxChanged(false)
+                deviceSync.linuxChanged(false)
                 withContext(Dispatchers.IO) { proot.killAll() }
                 bootstrap.remove()
                 withContext(Dispatchers.IO) {
@@ -291,6 +457,9 @@ class Runtime(
                 gpu.turnOff()
                 linuxApps.clear()
                 setService(false)
+                // Removed while stopped: the next install runs.
+                saveStopped(false)
+                proot.stopped = false
             }
     }
 
@@ -340,6 +509,8 @@ class Runtime(
                 server.start()
                 proot.procShim.start()
                 openBridge.start()
+                phoneBridge.start()
+                dns.start()
             }
         } else {
             // Linux installed again: its new home has no foot-font.ini yet.
@@ -356,10 +527,13 @@ class Runtime(
             provisioner.sync()
             audio.start()
             writeRunningTag()
+            sessionBus.start()
             synchronized(server) { server.input.setKeymap(proot.keymap.path) }
             agents.load()
         }
         widgets.linuxChanged(true)
+        computerLink.linuxChanged(true)
+        deviceSync.linuxChanged(true)
         refreshApps()
         withContext(Dispatchers.IO) { updates.load() }
         scope.launch {
@@ -380,6 +554,7 @@ class Runtime(
     /** Checks for updates now, on the runtime's scope: leaving settings doesn't cancel it. */
     fun checkUpdates() {
         if (linux) scope.launch { updates.check(force = true) }
+        launcherUpdates.check(force = true)
     }
 
     /** Runs every pending update (packages and agents); the drawer then lists what changed. */
@@ -522,6 +697,12 @@ class Runtime(
             ?: shortcut.owl?.let { widgets.specs.app(it)?.name }
             ?: shortcut.label
 
+    /** Whether a pinned Android app or shortcut has a notification dot. */
+    fun hasDot(shortcut: Shortcut) =
+        shortcut.component?.let { NotificationDots.has(it.packageName, shortcut.profile) }
+            ?: shortcut.androidShortcut?.let { NotificationDots.has(it.packageName, shortcut.profile, it.id) }
+            ?: false
+
     /** A pinned Android app's or shortcut's key in [androidApps]; null for a Linux app. */
     private fun androidKeyOf(shortcut: Shortcut) =
         shortcut.component?.let { androidApps.pinned(it, shortcut.profile)?.key ?: androidAppKey(it, shortcut.profile) }
@@ -545,7 +726,8 @@ class Runtime(
     /**
      * Opens [command] (or a shell) in a terminal named [name]. Each gets its own
      * foot app_id, so Recents shows "Grok" or "btop" rather than one "foot" per window.
-     * An [agent] session gets the agent's logo and Recents entry whatever it's named.
+     * An [agent] session gets the agent's logo and Recents entry whatever it's named. With style.toml's
+     * terminal.built-in it opens in the launcher's own terminal instead, where this build has it.
      */
     fun terminal(
         command: String?,
@@ -554,6 +736,13 @@ class Runtime(
     ) {
         if (!linux) {
             openSettings(SettingsPage.Linux)
+            return
+        }
+        if (builtInTerminal) {
+            // An agent's own app-list entry comes without its agent: found by name, as agentOf does for foot windows.
+            val runs = agent ?: AGENTS.firstOrNull { it.name == name }
+            val window = terminalWindows.add(command, name, runs, terminalFont.sizeOf(command))
+            openWindowTask(name, runs, "omarchy://${TerminalWindows.HOST}/${window.id}")
             return
         }
         // Per agent, so a Claude and a Grok "New app" don't share an app_id.
@@ -569,6 +758,8 @@ class Runtime(
     private fun dropPinned(match: (Shortcut) -> Boolean) {
         widgets.shortcuts.items.filter(match).map { it.key }.forEach { widgets.shortcuts.remove(it) }
     }
+    /** Whether new terminals open in the built-in terminal: picked in style.toml, and in this build. */
+    private val builtInTerminal get() = style.style[Style.TERMINAL_BUILT_IN] && TerminalLibrary.available
 
     /** Opens a pinned app from the home screen. A Linux one runs its current desktop entry, which an update may have changed. */
     fun open(shortcut: Shortcut) {
@@ -584,14 +775,17 @@ class Runtime(
         if (app.exec == EDIT_COMMAND) return edit()
         // Mapas' entry in the guest (phone/apps/mapas) is the native app: no browser, and Linux needn't be up.
         if (app.id == "mapas") return context.startActivity(Intent(context, MapsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (app.exec == VOICE_COMMAND) return openVoice()
         if (app.terminal) return terminal(app.exec, app.name)
+        // The Terminal entry runs foot itself (DefaultApps); with the built-in terminal picked it opens that.
+        if (app.exec == TERMINAL_COMMAND && builtInTerminal) return terminal(null, app.name)
         // Like an Android icon: an app that already has a window comes back to it. Single-instance
         // apps would otherwise just exit on a second launch, showing nothing. Quickshell apps (App Finder)
         // all share the app_id org.quickshell, so their window title, which is their name, decides.
         wm.appWindows
             .firstOrNull { (it.appId.isNotEmpty() && app.matches(it.appId)) || it.title.equals(app.name, ignoreCase = true) }
             ?.let { if (bringToFront(it)) return }
-        launch(app.exec)
+        launchApp(app.exec)
     }
 
     /** Moves [window]'s Android task to the front; false if it has none (yet). */
@@ -612,7 +806,7 @@ class Runtime(
     ): String {
         launchedNames[appId]?.let { return it }
         linuxApps.apps.firstOrNull { it.matches(appId) }?.let { return it.name }
-        return title.ifEmpty { appId.ifEmpty { "Linux" } }
+        return title.ifEmpty { appId.ifEmpty { context.getString(R.string.home_linux_window) } }
     }
 
     /** The agent running in a Linux window: one started for it, or one named after it. */
@@ -640,6 +834,16 @@ class Runtime(
         if (widgets.isApp(name)) InstantActivity.startInstantly(context, OwlAppActivity.intent(context, name))
     }
 
+    /** Opens the voice screen, a spoken conversation with a coding agent. */
+    fun openVoice() {
+        InstantActivity.startInstantly(context, Intent(context, VoiceActivity::class.java))
+    }
+
+    /** Opens the voice screen to change the owl file [spec]: the agent there hears about it with the first thing said. */
+    fun editByVoice(spec: WidgetSpec) {
+        InstantActivity.startInstantly(context, VoiceActivity.edit(context, spec.file.name))
+    }
+
     /** Opens the Files app, at [path] (a guest path) if given. */
     fun openFiles(path: String? = null) {
         InstantActivity.startInstantly(context, Intent(context, FilesActivity::class.java).putExtra(FilesActivity.EXTRA_PATH, path))
@@ -656,20 +860,43 @@ class Runtime(
         InstantActivity.startInstantly(context, EditorActivity.intent(context, path, done))
     }
 
-    /** Starts a command inside the guest; its output goes to logcat. Returns at once; [onExit] runs on the launch thread. */
+    /**
+     * Starts a command inside the guest. Returns at once; [onExit] runs on the launch thread. A debug build logs the
+     * command line and its output; a release only the command's name and how many lines it printed, see [LogText].
+     */
     fun launch(
         command: String,
         onExit: () -> Unit = {},
+    ) = start(command, keepChildren = false, onExit)
+
+    /**
+     * Starts an app by its command, as its icon does. Unlike [launch], what the command leaves running when it
+     * exits stays: some apps' commands only start the app (see [Proot.process]).
+     */
+    fun launchApp(command: String) = start(command, keepChildren = true) {}
+
+    private fun start(
+        command: String,
+        keepChildren: Boolean,
+        onExit: () -> Unit,
     ) {
         if (!linux) {
             openSettings(SettingsPage.Linux)
             onExit()
             return
         }
-        Log.i(TAG, "launch: $command")
+        val name = LogText.command(command)
+        Log.i(TAG, "launch: $name")
         thread(name = "guest-launch", isDaemon = true) {
-            val code = runCatching { proot.run("exec $command") { Log.i(TAG, "[${command.take(24)}] $it") } }.getOrElse { -1 }
-            Log.i(TAG, "exited $code: $command")
+            var lines = 0
+            val code =
+                runCatching {
+                    proot.run("exec $command", keepChildren) {
+                        lines++
+                        if (BuildConfig.DEBUG) Log.i(TAG, "[${command.take(24)}] $it")
+                    }
+                }.getOrElse { -1 }
+            Log.i(TAG, "exited $code: $name, $lines lines of output")
             onExit()
         }
     }
@@ -677,5 +904,6 @@ class Runtime(
     companion object {
         private const val TAG = "runtime"
         private const val SETUP_DONE = "setup_done"
+        private const val LINUX_STOPPED = "linux_stopped"
     }
 }

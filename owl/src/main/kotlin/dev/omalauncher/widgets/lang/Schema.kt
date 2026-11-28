@@ -22,7 +22,7 @@ internal class DrawOp(
 internal val KINDS: Map<String, Kind> =
     mapOf(
         "Column" to Kind(setOf("gap", "align", "justify", "scroll", "lazy", "reverse"), Children.UI),
-        "Row" to Kind(setOf("gap", "align", "justify", "wrap"), Children.UI),
+        "Row" to Kind(setOf("gap", "align", "justify", "wrap", "scroll"), Children.UI),
         "Flow" to Kind(setOf("gap", "align", "justify"), Children.UI),
         "Box" to Kind(setOf("align"), Children.UI),
         "Grid" to Kind(setOf("columns", "gap", "lazy", "reverse"), Children.UI),
@@ -37,9 +37,11 @@ internal val KINDS: Map<String, Kind> =
         "Spacer" to Kind(emptySet(), Children.NONE),
         // owl 2: a live terminal (foot) inside the tile.
         "Terminal" to Kind(setOf("command", "fontSize"), Children.NONE),
+        // owl 18: a live page from the web, another surface in the tile beside it.
+        "Browser" to Kind(setOf("url", "js", "zoom"), Children.NONE),
         // owl 4: input.
         "Slider" to Kind(setOf("value", "min", "max", "step", "color", "track", "live"), Children.NONE),
-        "Input" to Kind(setOf("text", "placeholder", "color", "fontSize", "clear", "focus", "underline", "password"), Children.NONE),
+        "Input" to Kind(setOf("text", "placeholder", "color", "fontSize", "clear", "focus", "underline", "password", "lines"), Children.NONE),
         // owl 10: a menu over everything else, next to the node that holds it.
         "Popup" to Kind(setOf("position", "gap", "align"), Children.UI),
     )
@@ -87,8 +89,16 @@ internal val DRAW: Map<String, DrawOp> =
         "layer" to DrawOp(1..1, group = true),
         // owl 3: pixel art from rows of letters, one color per letter.
         "sprite" to DrawOp(4..4),
+        // owl 22: 3D, models seen through a camera.
+        "scene" to DrawOp(1..1, group = true),
+        "model" to DrawOp(1..1),
     )
-internal val DRAW_NAMED = setOf("fill", "stroke", "width", "cap", "radius", "closed", "size", "color", "align", "bold", "palette") + TEXT_STYLE
+
+/** The options of scene(...) and model(...), which take only these (owl 22). */
+internal val SCENE_NAMED = setOf("light", "ambient", "fog")
+internal val MODEL_NAMED = setOf("at", "turn", "scale", "color", "image", "ambient", "smooth", "twoSided")
+
+internal val DRAW_NAMED = setOf("fill", "stroke", "width", "cap", "radius", "closed", "size", "color", "align", "bold", "palette") + TEXT_STYLE + SCENE_NAMED + MODEL_NAMED
 
 /** What needs a newer language than 1, with the version: using one without `meta { owl: N }` is an error. */
 internal val SINCE =
@@ -157,7 +167,66 @@ internal val SINCE =
         // owl 15: dictation, what the user says on a tap becoming text the widget reads.
         listOf("android.speech", "speech").associateWith { 15 } +
         // owl 15: the battery's current, charge and time to full, and the charger's, for a charging widget.
-        mapOf("android.power" to 15)
+        mapOf("android.power" to 15) +
+        // owl 16: texts per language, the phone's picked, and the language itself, for an API that takes it.
+        mapOf(STRINGS_DECL to 16, "lang" to 16) +
+        // owl 17: a list pulled down past its top, to fetch again.
+        mapOf("onPull" to 17) +
+        // owl 17: servers with a certificate of their own, pinned; WebSockets, and a trigger for each of their messages.
+        listOf(HTTP_PIN, "ws", "send", ON_EACH).associateWith { 17 } +
+        // owl 18: a field that wraps what's typed and grows with it, for messages longer than a line.
+        mapOf("Input.lines" to 18) +
+        // owl 18: holding the home screen still while the widget is being used, as long as its lock: holds.
+        mapOf(HOME_LOCK to 18) +
+        // owl 18: a web page in the tile, and the taps that steer it.
+        listOf("Browser", "web").associateWith { 18 } +
+        // owl 18: where the phone roughly is, once a tap has asked for it.
+        listOf("android.location", "location").associateWith { 18 } +
+        // owl 18: AirPods, read and set over their own link, with the Bluetooth permission.
+        listOf("android.airpods", "airpods").associateWith { 18 } +
+        // owl 18: events in the phone's calendars, only after a tap asks for read access.
+        listOf("android.calendar", "calendar").associateWith { 18 } +
+        // owl 19: how many frames a second an animation needs, so a slow one costs the battery less.
+        mapOf(FRAME_RATE to 19) +
+        // owl 21: how the phone is tilted, for tilt games and spirit levels.
+        mapOf("android.motion" to 21) +
+        // owl 21: statements each frame, for games that move things by what they were a frame before.
+        mapOf(EVERY_FRAME to 21) +
+        // owl 22: every finger at once, for a game's two thumbs.
+        mapOf("onTouch" to 22) +
+        // owl 22: 3D scenes in a Canvas, the meshes they draw and the vector math of a 3D game.
+        listOf("scene", "model", "cube", "plane", "sphere", "cylinder", "cone", "terrain", "mesh", "parseObj", "project", "turn", "dot", "cross", "norm", "dist").associateWith { 22 } +
+        // owl 22: Shader images to sample, and uniforms that are arrays.
+        listOf(SHADER_IMAGE, SHADER_ARRAY).associateWith { 22 } +
+        // owl 23: what's playing moved to a point in it, for a scrubber or a record turned by hand; its speed, and the
+        // player's own buttons.
+        listOf("media(\"seek\")", "media(\"speed\")", "media(\"action\")").associateWith { 23 } +
+        // owl 23: how strong a haptic() is.
+        mapOf(HAPTIC_STRENGTH to 23) +
+        // owl 24: the strip of apps above home's prompt bar as a file, and what it shows; Rows that scroll sideways.
+        listOf(STRIP_FILE, "android.strip", "Row.scroll").associateWith { 24 } +
+        // owl 25: the battery of the Bluetooth device media plays on, once a tap has allowed Bluetooth.
+        mapOf("volume(\"request\")" to 25) +
+        // owl 26: talking to the agent in Voice about an owl app, to change it.
+        mapOf("appAction(\"voice\")" to 26)
+
+/** The level from which a file that shows a right-to-left language's `strings` set is laid out right to left; see [Program.rtl]. */
+internal const val RTL_LEVEL = 27
+
+/** The languages written right to left, by the codes `strings` and `lang()` use. */
+internal val RTL_LANGUAGES = setOf("ar", "fa", "he", "ur", "ps", "sd", "ug", "yi", "dv", "ckb")
+
+/** A Shader's `uniform shader name;`, an image it samples, named like this in [SINCE]. */
+internal const val SHADER_IMAGE = "uniform shader"
+
+/** A Shader's array uniform, like `uniform float3 enemies[8];`, named like this in [SINCE]. */
+internal const val SHADER_ARRAY = "an array uniform"
+
+/** `every frame { }`, named like this in [SINCE]. */
+internal const val EVERY_FRAME = "every frame"
+
+/** `strings { ... }`, named like this in [SINCE]. */
+internal const val STRINGS_DECL = "strings { }"
 
 /** `animate offset: ...`, named like this in [SINCE]. */
 internal const val ANIMATE_OFFSET = "animate offset"
@@ -168,11 +237,17 @@ internal const val VOLUME_STREAM = "volume(…, stream)"
 /** `torch(40)`, a brightness, named like this in [SINCE]. */
 internal const val TORCH_LEVEL = "torch(level)"
 
+/** `haptic("light")`, a strength, named like this in [SINCE]. */
+internal const val HAPTIC_STRENGTH = "haptic(strength)"
+
 /** volume(...)'s second value; media without one. */
 internal val VOLUME_STREAMS = setOf("media", "ring", "notification", "alarm")
 
 /** `state x = null secret`, named like this in [SINCE]. */
 internal const val SECRET = "secret"
+
+/** `pin:` on http(...), post(...) and ws(...), named like this in [SINCE]. */
+internal const val HTTP_PIN = "pin:"
 
 /** `method:` on post(...), named like this in [SINCE]. */
 internal const val POST_METHOD = "method:"
@@ -192,12 +267,24 @@ internal const val PANEL_KEYBOARD = "panel keyboard"
 
 internal const val KEYBAR_FILE = "keybar \"…\" { }"
 
+/** A `strip "…" { }` file, named like this in [SINCE]. */
+internal const val STRIP_FILE = "strip \"…\" { }"
+
 /** A panel's read-only name for the prompt bar's text. */
 internal const val QUERY = "query"
 
 internal const val GRADIENT_BACKGROUND = "a gradient background"
 
 internal const val APP_STATUS_BAR = "an app's statusBar"
+
+/** `fps:` on a widget, face, app or panel, named like this in [SINCE]. */
+internal const val FRAME_RATE = "fps"
+
+/** The most frames a second `fps:` asks for, and what an animation gets without it. */
+const val MAX_FPS = 60
+
+/** A widget's or a face's `lock:`, named like this in [SINCE]. */
+internal const val HOME_LOCK = "lock"
 
 internal const val FACE_EDGE = "a face's edge"
 
@@ -212,6 +299,9 @@ internal const val FMT_TIME_ZONE = "fmtTime with a time zone or language"
 internal const val FLATTEN_DEPTH = "flatten with a depth"
 
 internal const val ON_FIRST = "on … first"
+
+/** `on x each { }`, named like this in [SINCE]. */
+internal const val ON_EACH = "on … each"
 
 internal const val HANDLER_IF = "if in a handler"
 
@@ -235,15 +325,33 @@ internal val HANDLER_PARAMS =
         "onDrag" to listOf("dx", "dy", "x", "y"),
         // How fast the finger was moving as it let go, in dp a second: a flick dismisses what a slow drag puts back.
         "onDragEnd" to listOf("vx", "vy"),
+        // owl 22: every finger down, as {id, x, y, startX, startY}, on each change; [] once they've all lifted.
+        "onTouch" to listOf("touches"),
+        // A Column or Grid that scrolls, pulled down past its top and let go there: refresh(), mostly.
+        "onPull" to emptyList(),
         "onChange" to listOf("value"),
         "onSubmit" to listOf("value"),
         "onDismiss" to emptyList(),
         // A panel's, at its top: a key pressed in the prompt bar while it's open.
         "onKey" to listOf("value"),
+        // owl 18: the page a Browser went to, its title, and how far it has loaded.
+        "onNavigate" to listOf("value"),
+        "onTitle" to listOf("value"),
+        "onProgress" to listOf("value"),
     )
 
 /** Handlers only some nodes have. */
-internal val HANDLER_KINDS = mapOf("onChange" to setOf("Slider", "Input"), "onSubmit" to setOf("Input"), "onDismiss" to setOf("Popup"))
+internal val HANDLER_KINDS =
+    mapOf(
+        "onChange" to setOf("Slider", "Input"),
+        "onSubmit" to setOf("Input"),
+        "onDismiss" to setOf("Popup"),
+        "onPull" to setOf("Column", "Grid"),
+        // owl 18: only a Browser has a page to report on.
+        "onNavigate" to setOf("Browser"),
+        "onTitle" to setOf("Browser"),
+        "onProgress" to setOf("Browser"),
+    )
 
 /** What triggers bind in their statements. */
 internal val TRIGGER_PARAMS = mapOf("on" to listOf("value", "old"))
@@ -254,8 +362,14 @@ internal val TRIGGER_PARAMS = mapOf("on" to listOf("value", "old"))
  */
 val SPEECH_ANYWHERE = setOf("stop", "cancel")
 
+/**
+ * The android sources a widget asks Android's permission for, each with x("request") from a tap: never a press, before
+ * the finger lifts, or a trigger, so a widget can't ask on its own. The compiler and WidgetInstance both check.
+ */
+val ASKS = setOf("location", "calendar", "airpods", "volume")
+
 /** Data from the phone and the launcher; device is fixed, system, network and power are polled, the rest update as they change. */
-internal val ANDROID = setOf("battery", "device", "media", "notifications", "volume", "system", "network", "power", "sim", "alarm", "modes", "apps", "agents", "recent", "drawer", "modifiers", "speech")
+internal val ANDROID = setOf("battery", "device", "media", "notifications", "volume", "system", "network", "power", "sim", "alarm", "modes", "apps", "agents", "recent", "drawer", "modifiers", "speech", "location", "airpods", "calendar", "motion", "strip")
 
 /**
  * The words an action's first value may be, when it's written out; [numbers] also allows a number. [forms] are the
@@ -268,14 +382,35 @@ internal class Words(
     val forms: Map<String, Pair<IntRange, String>> = emptyMap(),
 )
 
+/** What the store's review lists for a widget that reads or changes AirPods, from the source or airpods(...). */
+internal const val AIRPODS_COMMAND = "read and change the AirPods connected to the phone over Bluetooth, once you allow it"
+
+/** AirPods' listening modes, as android.airpods' `mode` and `modes` name them. */
+internal val AIRPODS_MODES = setOf("off", "anc", "transparency", "adaptive")
+
 /** settings("...")'s pages. */
 internal val SETTINGS_PAGES = setOf("internet", "wifi", "bluetooth", "airplane", "data", "location", "cast", "nfc", "volume", "output", "sound", "dnd", "display", "dark", "battery", "notifications")
 
 internal val ACTION_WORDS =
     mapOf(
-        "media" to setOf("toggle", "play", "pause", "next", "previous", "open").let { Words(it, "media takes ${it.joinToString()}") },
+        // seek takes where to go, in seconds from the start, speed how fast, action which of the app's buttons (owl 23);
+        // the others take nothing more.
+        "media" to
+            setOf("toggle", "play", "pause", "next", "previous", "open").let { plain ->
+                Words(
+                    plain + setOf("seek", "speed", "action"),
+                    "media takes ${plain.joinToString()}, seek, speed or action",
+                    forms =
+                        plain.associateWith { 1..1 to "media(\"$it\")" } +
+                            mapOf(
+                                "seek" to (2..2 to "media(\"seek\", seconds)"),
+                                "speed" to (2..2 to "media(\"speed\", 1.5)"),
+                                "action" to (2..2 to "media(\"action\", a.id), with a from the source's actions"),
+                            ),
+                )
+            },
         // A number sets the level in percent.
-        "volume" to setOf("up", "down", "mute", "unmute", "toggle").let { Words(it, "volume takes a level in percent, or ${it.joinToString()}", numbers = true) },
+        "volume" to setOf("up", "down", "mute", "unmute", "toggle", "request").let { Words(it, "volume takes a level in percent, or ${it.joinToString()}", numbers = true) },
         // true and false also turn it on and off.
         // A number turns it on at that brightness, in percent.
         "torch" to setOf("on", "off", "toggle").let { Words(it, "torch takes a brightness in percent, true, false, ${it.joinToString()}", numbers = true) },
@@ -298,12 +433,33 @@ internal val ACTION_WORDS =
                         "unsnoozeAll" to (1..1 to "notification(\"unsnoozeAll\")"),
                     ),
             ),
+        // How strong, from Android's own touch feedback; haptic() alone is medium.
+        "haptic" to setOf("light", "medium", "strong").let { Words(it, "haptic takes ${it.joinToString()}, or nothing for medium") },
         // Android's panel (a sheet over home) where it has one, else its settings screen.
         "settings" to SETTINGS_PAGES.let { Words(it, "settings takes ${it.joinToString()}") },
-        "appAction" to setOf("pin", "info", "uninstall", "remove", "edit", "share").let { Words(it, "appAction takes ${it.joinToString()} and an app's key") },
+        "appAction" to setOf("pin", "info", "uninstall", "remove", "edit", "voice", "share").let { Words(it, "appAction takes ${it.joinToString()} and an app's key") },
         "workApps" to setOf("pause", "resume", "toggle").let { Words(it, "workApps takes ${it.joinToString()}") },
         "speech" to setOf("start", "stop", "toggle", "cancel").let { Words(it, "speech takes ${it.joinToString()}; what's heard is in source x = android.speech") },
         "latch" to KeyNames.latches.toSet().let { Words(it, "latch takes ${it.joinToString()}, and optionally once, locked or off") },
+        "location" to setOf("request").let { Words(it, "location takes request; where the phone is is in source x = android.location") },
+        "calendar" to
+            Words(
+                setOf("request", "open"),
+                "calendar takes request or open; the events are in source x = android.calendar",
+                forms = mapOf("request" to (1..1 to "calendar(\"request\")"), "open" to (1..2 to "calendar(\"open\"), or calendar(\"open\", event)")),
+            ),
+        // owl 18: where a Browser goes, or how it loads where it is.
+        "web" to setOf("back", "forward", "reload", "stop").let { Words(it, "web takes ${it.joinToString()}") },
+        // A listening mode, the next one, or a setting: on and off ones turn over without a value.
+        "airpods" to
+            Words(
+                AIRPODS_MODES + setOf("next", "request", "connect", "conversation", "oneBud", "earDetection", "adaptiveLevel"),
+                "airpods takes ${AIRPODS_MODES.joinToString()}, next, request, connect, conversation, oneBud, earDetection or adaptiveLevel",
+                forms =
+                    (AIRPODS_MODES + setOf("next", "request", "connect")).associateWith { 1..1 to "airpods(\"$it\")" } +
+                        setOf("conversation", "oneBud", "earDetection").associateWith { 1..2 to "airpods(\"$it\"), or airpods(\"$it\", on)" } +
+                        ("adaptiveLevel" to (2..2 to "airpods(\"adaptiveLevel\", level)")),
+            ),
     )
 
 /** The tile's size, readable anywhere a declaration of the same name doesn't shadow it. */
@@ -312,7 +468,13 @@ internal val TILE = setOf("cols", "rows", "tileWidth", "tileHeight", "screenWidt
 /** Builtins that always give a number (or null, which reads as …). */
 internal val NUMBERS = setOf("int", "round", "floor", "ceil", "abs", "fixed", "len", "count", "sum", "min", "max", "clamp")
 
-internal val WIDGET_PROPS = setOf("size", "minSize", "page", "order", "padding", "background")
+internal val WIDGET_PROPS = setOf("size", "minSize", "page", "order", "padding", "background", "lock", "fps")
 
 /** A face has no tile's size; it says where it goes and whether the status bar stays over it. */
-internal val FACE_PROPS = setOf("page", "order", "padding", "background", "statusBar", "edge")
+internal val FACE_PROPS = setOf("page", "order", "padding", "background", "statusBar", "edge", "lock", "fps")
+
+/** `uniform shader name;` in a Shader's code; see [SHADER_IMAGE]. */
+internal val SHADER_IMAGE_RE = Regex("""\buniform\s+shader\s+(\w+)""")
+
+/** `uniform float3 name[8];` in a Shader's code; see [SHADER_ARRAY]. */
+internal val SHADER_ARRAY_RE = Regex("""\buniform\s+\w+\s+\w+\s*\[""")

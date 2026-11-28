@@ -101,6 +101,7 @@ demo() {
 seed() {
   local json
   case $1 in
+    hourly-weather) json='{"place":{"name":"São Paulo","latitude":-23.5475,"longitude":-46.63611,"timezone":"America/Sao_Paulo","admin1":"São Paulo","country":"Brasil","country_code":"BR"},"country":"","region":"","city":"São Paulo"}' ;;
     google-calendar) json='{"cals":[{"name":"Personal","url":"https://calendar.google.com/calendar/ical/demo-personal/basic.ics","color":0,"on":true},{"name":"Work","url":"https://calendar.google.com/calendar/ical/demo-work/basic.ics","color":2,"on":true}],"days":14}' ;;
     gestures) json='{"apps":["com.android.chrome","com.google.android.youtube","com.google.android.apps.maps","com.android.camera2","com.google.android.apps.messaging","com.google.android.dialer","com.google.android.apps.photos","com.google.android.calendar"],"labels":["Chrome","YouTube","Maps","Camera","Messages","Phone","Photos","Calendar"],"migrated":true}' ;;
     bookmarks) json='{"nextId":4,"links":[{"id":"b3","title":"Omarchy","url":"https://omarchy.org","tag":"linux","auto":true,"desc":"Beautiful, modern and opinionated Linux.","img":""},{"id":"b2","title":"Hacker News","url":"https://news.ycombinator.com","tag":"news","auto":true,"desc":"","img":""},{"id":"b1","title":"Arch Wiki","url":"https://wiki.archlinux.org","tag":"linux","auto":true,"desc":"","img":""},{"id":"b0","title":"Sourdough recipe","url":"https://www.theperfectloaf.com","tag":"cooking","auto":false,"desc":"","img":""}]}' ;;
@@ -116,6 +117,8 @@ seed() {
     life) json='{"birthYear":"1990","lifespan":"80"}' ;;
     # A town in France, so it doesn't fall back to the IP's location.
     carburant) json='{"city":"Lyon"}' ;;
+    # A picked city, so the globe doesn't centre on the IP's location.
+    weather-net) json='{"zoom":1,"span":"h","unit":"c","selLat":51.5074,"selLon":-0.1278,"selName":"london","picked":1,"layers":15}' ;;
     # A made-up key: the demo's python3 answers lastfm's helper without calling Last.fm.
     lastfm) json='{"username":"demo","apiKey":"demo"}' ;;
     # A public landmark's postcode (the Empire State Building), so the passes show.
@@ -173,6 +176,33 @@ print(json.dumps({"days": days, "entries": [{"date": today.isoformat(), "v": v, 
     network) json=$(printf '{"todayKey":"%s","todaySamples":5140,"todayFails":6,"todaySum":107800}' "$(adb shell date +%F | tr -d '\r')") ;;
     # A public profile with a long streak, so Duo shows a streak instead of asking for a username.
     duolingo) json='{"user":"luis"}' ;;
+    # Three weeks logged, the last two confirmed and a bit over the average, and 3 of 25 holidays taken, so the track and the graph show.
+    timesheet) json=$(python3 - <<'PY'
+import json, time, datetime as dt
+today = dt.date.today()
+def hm(m): return f"{m // 60:02d}:{m % 60:02d}"
+times = [(505, 745, 775, 1005), (515, 760, 790, 1020), (500, 740, 770, 990), (520, 760, 790, 1030), (495, 730, 760, 960)]
+weeks, hol = [], []
+for back in (0, 1, 2):
+    mon = today - dt.timedelta(days=today.weekday() + 7 * back)
+    noon = int(time.mktime(dt.datetime(mon.year, mon.month, mon.day, 12).timetuple()))
+    days = []
+    for di in range(7):
+        day = mon + dt.timedelta(days=di)
+        if di >= 5:
+            days.append({"amIn": "", "amOut": "", "pmIn": "", "pmOut": "", "amInM": None, "amOutM": None, "pmInM": None, "pmOutM": None, "done": False})
+            continue
+        a, b, c, d = times[(di + back) % 5]
+        if back == 2 and di == 2:
+            hol.append({"key": day.isoformat(), "days": 1})
+        done = day <= today
+        days.append({"amIn": hm(a), "amOut": hm(b), "pmIn": hm(c), "pmOut": hm(d), "amInM": a, "amOutM": b, "pmInM": c, "pmOutM": d, "done": done})
+    wk = int(mon.strftime("%V"))
+    weeks.append({"id": f"{wk}-{noon}", "week": wk, "monday": noon, "date": mon.strftime("%d/%m/%y"), "days": days})
+hol += [{"key": (today - dt.timedelta(days=today.weekday() + 7 * 4 - d)).isoformat(), "days": 1} for d in (3, 4)]
+print(json.dumps({"weeks": weeks, "openWeek": weeks[0]["id"], "holidayDays": 25, "holidayText": "25.00", "holDone": hol}))
+PY
+) ;;
     *) return 0 ;;
   esac
   printf '{"v":1,"savedAt":%s,"values":%s}' "$(date +%s)" "$json" > "$WORK/state.json"

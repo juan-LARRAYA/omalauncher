@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Build
 import android.os.UserHandle
 import android.service.notification.StatusBarNotification
+import dev.omalauncher.apps.AppLabels
 import dev.omalauncher.widgets.lang.Lst
 import dev.omalauncher.widgets.lang.Null
 import dev.omalauncher.widgets.lang.Num
@@ -39,8 +40,7 @@ class Notifications(
     /** Where [value] runs: reading the shade is a binder call with every notification's extras; one at a time, for [labels]. */
     private val worker = Dispatchers.Default.limitedParallelism(1)
 
-    /** App labels by package; the lookup is a binder call. */
-    private val labels = HashMap<String, String>()
+    private val labels = AppLabels(context)
 
     /** What a widget lists: not ongoing ones (music, downloads, the launcher's own service) or group headers. */
     private fun shown(): List<StatusBarNotification> {
@@ -50,17 +50,15 @@ class Notifications(
         return all.filter { it.notification.flags and hidden == 0 && (title(it) != null || text(it) != null) }.sortedByDescending { it.postTime }
     }
 
-    private fun title(sbn: StatusBarNotification) = sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.takeIf { it.isNotBlank() }
+    private fun title(sbn: StatusBarNotification) = extra(sbn, Notification.EXTRA_TITLE)
 
-    private fun text(sbn: StatusBarNotification) = sbn.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }
+    private fun text(sbn: StatusBarNotification) = extra(sbn, Notification.EXTRA_TEXT)
 
-    private fun label(pkg: String) =
-        labels.getOrPut(pkg) {
-            runCatching {
-                val pm = context.packageManager
-                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-            }.getOrDefault(pkg)
-        }
+    // Another app's extras can fail to unparcel; such a notification has no title or text, so it isn't listed.
+    private fun extra(
+        sbn: StatusBarNotification,
+        name: String,
+    ) = runCatching { sbn.notification.extras.getCharSequence(name) }.getOrNull()?.toString()?.takeIf { it.isNotBlank() }
 
     fun value(): Value {
         val available = media.granted && MediaListener.connected != null
@@ -71,7 +69,7 @@ class Notifications(
                 Obj(
                     mapOf(
                         "key" to Str(sbn.key),
-                        "app" to Str(label(sbn.packageName)),
+                        "app" to Str(labels[sbn.packageName]),
                         "package" to Str(sbn.packageName),
                         // From a work profile or a cloned app; icon is the app's icon from that profile, badge included.
                         "profile" to (kind?.let(::Str) ?: Null),

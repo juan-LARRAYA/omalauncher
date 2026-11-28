@@ -1,6 +1,7 @@
 package dev.omalauncher.widgets
 
 import dev.omalauncher.linux.Agent
+import dev.omalauncher.linux.Proot
 import dev.omalauncher.linux.agentInvocation
 import dev.omalauncher.theme.StyleStore
 import dev.omalauncher.widgets.lang.OwlKind
@@ -33,6 +34,9 @@ private fun OwlKind.what() =
         OwlKind.Keybar ->
             "a terminal key bar (keybar \"name\" { }: the bar over the soft keyboard while I type in a terminal, as docs/keybar.md " +
                 "says). The launcher shows ${WidgetEngine.KEYBAR}, so change that file rather than making a new one"
+        OwlKind.Strip ->
+            "the app strip (strip \"name\" { }: the strip of recent apps above the prompt bar on my home screen, as docs/strip.md " +
+                "says). The launcher shows ${WidgetEngine.STRIP}, so change that file rather than making a new one"
     }
 
 /** A session in the widgets dir that creates an owl file of [kind]; a face for the empty [page] left of page 1, if given. */
@@ -54,14 +58,7 @@ fun editWidgetCommand(
     problem: String? = null,
 ): String {
     val file = spec.file.name
-    val what =
-        when (spec.kind) {
-            OwlKind.Widget -> "home-screen widget"
-            OwlKind.Face -> "face"
-            OwlKind.App -> "app"
-            OwlKind.Panel -> "panel"
-            OwlKind.Keybar -> "terminal key bar"
-        }
+    val what = spec.kind.noun()
     val prompt =
         if (problem != null) {
             "The $what \"${spec.name}\" in $file has a problem: $problem Read README.md for the widget language " +
@@ -72,6 +69,29 @@ fun editWidgetCommand(
                 "phone within seconds. Ask me what to change."
         }
     return agentCommand(agentBin, prompt)
+}
+
+/** What an owl file of this kind is called, for the agent. */
+private fun OwlKind.noun() =
+    when (this) {
+        OwlKind.Widget -> "home-screen widget"
+        OwlKind.Face -> "face"
+        OwlKind.App -> "app"
+        OwlKind.Panel -> "panel"
+        OwlKind.Keybar -> "terminal key bar"
+        OwlKind.Strip -> "app strip"
+    }
+
+/**
+ * What the agent in Voice is told about the owl file the user wants to change, before the first thing they say: as
+ * [editWidgetCommand] tells one in a terminal, with whole paths, as a Voice agent may run in another folder.
+ */
+fun editByVoicePrompt(spec: WidgetSpec): String {
+    val dir = "${Proot.GUEST_HOME}/${WidgetEngine.GUEST_DIR}"
+    val file = "$dir/${spec.file.name}"
+    return "I want to change the ${spec.kind.noun()} \"${spec.name}\" in $file. Read $dir/README.md for the widget language " +
+        "and the file, and run owl-check $file to see it and its problems. $DEPENDENCIES $CHECK Saved changes show up on " +
+        "my phone within seconds. What I want changed:"
 }
 
 /** Submits a widget to the store: the agent opens a pull request on the store repo with the GitHub CLI, or an issue if it can't. */
@@ -93,12 +113,14 @@ fun publishWidgetCommand(
                     "with the screen picture owl-check points to next to it as preview.png. It needs an icon: (see docs/apps.md)"
             OwlKind.Panel -> "panel" to "the panel as panels/<my GitHub username in lowercase>/<a short name>/panel.owl, with the screen picture owl-check points to next to it as preview.png"
             OwlKind.Keybar -> "terminal key bar" to "the keys as keybars/<my GitHub username in lowercase>/<a short name>/keybar.owl, with the screen picture owl-check points to next to it as preview.png"
+            OwlKind.Strip -> "app strip" to "the strip as strips/<my GitHub username in lowercase>/<a short name>/strip.owl, with the screen picture owl-check points to next to it as preview.png"
         }
     val prompt =
         "Publish my $what $file to the store at https://github.com/${Market.REPO}. " +
             "Use the GitHub CLI: install github-cli with pacman and run gh auth login if needed. Read the repo's README for the rules, " +
             "then fork it and add $place. Its meta needs a description, a version and a license (ask me which license; " +
-            "suggest MIT), and it should declare its packages in requires. Leave out anything personal: tokens, paths to my files, my " +
+            "suggest MIT), and it should declare its packages in requires. If the text people read is in one language only, ask me whether to put it in " +
+            "strings { } with an English set and that language's, as docs/declarations.md says under Text in more languages. Leave out anything personal: tokens, paths to my files, my " +
             "location. Show me the final file before pushing, then open the pull request, titled \"Add ${spec.kind.word}: ${spec.name}\", and give me " +
             "its link. If I'd rather not fork, or the pull request can't be opened, open an issue there instead with the same title and the " +
             "$what's file in a code block, and give me its link."

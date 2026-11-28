@@ -10,9 +10,9 @@ import android.system.Os
 import android.system.OsConstants
 import androidx.compose.ui.graphics.toArgb
 import dev.omalauncher.linux.shellQuote
-import dev.omalauncher.ui.EditorHome
-import dev.omalauncher.ui.EditorScreen
 import dev.omalauncher.ui.Palette
+import dev.omalauncher.ui.files.EditorHome
+import dev.omalauncher.ui.files.EditorScreen
 
 /**
  * The text editor: one Recents card per file (documentLaunchMode), opened from
@@ -25,12 +25,11 @@ class EditorActivity : InstantActivity() {
     /** Host paths of the `omarchy-edit` FIFOs waiting for this file to close. */
     private val waiting = mutableListOf<String>()
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    override fun create(savedInstanceState: Bundle?) {
         val path = intent.data?.path?.takeIf { it.startsWith('/') }
         intent.getStringExtra(EXTRA_DONE)?.let(waiting::add)
         if (!runtime.bootstrap.wanted) return close()
-        val name = path?.substringAfterLast('/') ?: "Editor"
+        val name = path?.substringAfterLast('/') ?: getString(R.string.editor_title)
         setTaskDescription(ActivityManager.TaskDescription(name, null, Palette.background.toArgb()))
         setInstantContent {
             if (path == null) {

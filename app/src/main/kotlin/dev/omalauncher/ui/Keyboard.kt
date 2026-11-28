@@ -15,11 +15,13 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.TextAttribute
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import dev.omalauncher.theme.Style
 import dev.omalauncher.wayland.GuestImages
 import dev.omalauncher.wayland.Keys
 import dev.omalauncher.widgets.lang.KeyNames
@@ -35,13 +37,45 @@ class StickyModifier(
     var latch by mutableStateOf(Latch.Off)
 }
 
-/** Translates Android key events and IME text into Wayland keyboard input for the focused window. */
+/**
+ * Where keys go instead of the focused Linux window: a built-in terminal that has the keyboard. It gets the same evdev
+ * codes, presses and releases a window would, latched and implied modifiers included.
+ */
+interface KeyTarget {
+    fun key(
+        code: Int,
+        pressed: Boolean,
+    )
+
+    /** A character no US key types, like æ, 你 or an emoji. */
+    fun typeCodePoint(cp: Int)
+
+    /** Text pasted whole, like an image's path. */
+    fun paste(text: String)
+
+    /** What the soft keyboard is still composing, empty once it's done; shown where the text will go. */
+    fun composing(text: CharSequence) = Unit
+}
+
+/** Translates Android key events and IME text into Wayland keyboard input for the focused window, or for [target]. */
 class KeyboardBridge(
     private val wm: WindowManager,
     private val images: GuestImages,
 ) {
     /** Launcher shortcuts triggered with Meta (Super), like Omarchy's Super bindings. */
     var onShortcut: (Int) -> Boolean = { false }
+
+    /** Types what the active soft keyboard is still composing; keys sent from a widget call it first so they don't overtake it. */
+    var flush: () -> Unit = {}
+
+    /** A built-in terminal with the keyboard, which takes the keys instead of the focused window; main thread. */
+    var target: KeyTarget? = null
+        set(value) {
+            if (value === field) return
+            // Lifts what the old one was told is down, so no key stays held for it.
+            releaseHeld()
+            field = value
+        }
 
     val ctrl = StickyModifier(Keys.KEY_LEFTCTRL)
     val alt = StickyModifier(Keys.KEY_LEFTALT)
@@ -60,7 +94,7 @@ class KeyboardBridge(
         // Back and a gamepad's buttons: B is Back once nothing takes it, the way out of a window or a terminal tile.
         if (event.keyCode in volumeKeys || event.keyCode == KeyEvent.KEYCODE_BACK || KeyEvent.isGamepadButton(event.keyCode)) return false
         val code = Keys.evdev(event) ?: event.scanCode.takeIf { it > 0 } ?: return false
-        if (wm.focused == null) return false
+        if (wm.focused == null && target == null) return false
         if (!Keys.isModifier(code)) {
             holdImplied(event.metaState)
         } else if (event.action == KeyEvent.ACTION_DOWN) {
@@ -107,7 +141,7 @@ class KeyboardBridge(
             val mapped = if (cp <= 0xffff) KeyNames.forChar(cp.toChar()) else null
             if (mapped == null) {
                 // Not on a US key, like æ, 你 or an emoji: the keymap grows a key for it.
-                if (!Character.isISOControl(cp)) wm.server.postInput { typeCodePoint(cp) }
+                if (!Character.isISOControl(cp)) target?.typeCodePoint(cp) ?: wm.server.postInput { typeCodePoint(cp) }
                 continue
             }
             val (code, shift) = mapped
@@ -141,8 +175,13 @@ class KeyboardBridge(
             val paths = uris.mapNotNull { images.save(it, mime)?.let(images::guestPath) }
             done()
             if (paths.isEmpty()) return@thread
-            wm.server.insertText(paths.joinToString(" "))
-            main.post { tap(Keys.KEY_INSERT, Keys.KEY_LEFTSHIFT) }
+            val text = paths.joinToString(" ")
+            main.post {
+                target?.paste(text) ?: run {
+                    wm.server.insertText(text)
+                    tap(Keys.KEY_INSERT, Keys.KEY_LEFTSHIFT)
+                }
+            }
         }
     }
 
@@ -244,7 +283,12 @@ class KeyboardBridge(
             down -= code
             implied -= code
         }
-        wm.server.postInput { key(code, pressed) }
+        target?.key(code, pressed) ?: wm.server.postInput { key(code, pressed) }
+    }
+
+    /** The soft keyboard's composing text changed: see [KeyTarget.composing]. */
+    fun composing(text: CharSequence) {
+        target?.composing(text)
     }
 }
 
@@ -283,13 +327,35 @@ class KeyboardSink(
             }
         }
 
+    /**
+     * Text the IME is still composing, like pinyin before a candidate is picked. A window
+     * can't show it, and the IME's candidate bar does, so it's only typed once finished.
+     */
+    private var composing: CharSequence = ""
+        set(value) {
+            field = value
+            bridge.composing(value)
+        }
+
+    /** Types the pending composing text ahead of a key sent from elsewhere, and restarts the IME so it drops its copy. */
+    private val flushComposing: () -> Unit = {
+        val text = composing
+        if (text.isNotEmpty()) {
+            composing = ""
+            bridge.type(text)
+            imm().restartInput(this)
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        bridge.flush = flushComposing
         val uri = Settings.Secure.getUriFor(Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE)
         context.contentResolver.registerContentObserver(uri, false, subtypeObserver)
     }
 
     override fun onDetachedFromWindow() {
+        if (bridge.flush === flushComposing) bridge.flush = {}
         context.contentResolver.unregisterContentObserver(subtypeObserver)
         super.onDetachedFromWindow()
     }
@@ -299,24 +365,13 @@ class KeyboardSink(
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
         cjk = cjkKeyboard()
         // Like Termux: no suggestions or autocorrect, raw keys where the IME allows. Gboard
-        // drops pinyin and the like in such a field, so those get plain text, autocorrect and all.
-        outAttrs.inputType =
-            if (cjk) {
-                InputType.TYPE_CLASS_TEXT
-            } else {
-                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
-                    InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            }
+        // drops pinyin and the like in such a field, so those get plain text, autocorrect and all, as does the
+        // terminal.keyboard-suggestions setting.
+        outAttrs.inputType = terminalInputType(cjk || LauncherStyle.style[Style.TERMINAL_SUGGESTIONS])
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         // So Gboard's clipboard and screenshot suggestions can insert an image, see [KeyboardBridge.insertImage].
         outAttrs.contentMimeTypes = arrayOf("image/*")
         return object : BaseInputConnection(this, false) {
-            /**
-             * Text the IME is still composing, like pinyin before a candidate is picked. A window
-             * can't show it, and the IME's candidate bar does, so it's only typed once finished.
-             */
-            private var composing: CharSequence = ""
-
             override fun setComposingText(
                 text: CharSequence,
                 newCursorPosition: Int,
@@ -345,6 +400,24 @@ class KeyboardSink(
                 afterLength: Int,
             ): Boolean {
                 repeat(beforeLength.coerceAtLeast(1)) { bridge.tap(Keys.KEY_BACKSPACE) }
+                return true
+            }
+
+            /**
+             * A suggestion tapped that changes letters already typed, teh to the: Gboard replaces them here instead of
+             * composing. They end at the cursor, so they're backspaced over; the base class would only edit its own
+             * empty buffer, and the terminal would keep the old word.
+             */
+            override fun replaceText(
+                start: Int,
+                end: Int,
+                text: CharSequence,
+                newCursorPosition: Int,
+                textAttribute: TextAttribute?,
+            ): Boolean {
+                composing = ""
+                repeat(end - start) { bridge.tap(Keys.KEY_BACKSPACE) }
+                bridge.type(text)
                 return true
             }
 
@@ -409,14 +482,22 @@ class KeyboardSink(
     }
 }
 
+/** The terminal input's type: plain text, or a password field that hides suggestions and takes raw keys. */
+internal fun terminalInputType(plain: Boolean) =
+    if (plain) {
+        InputType.TYPE_CLASS_TEXT
+    } else {
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    }
+
 private val cjkLanguages = setOf("zh", "ja", "ko")
 
 /** Each modifier's meta state bit with its left and right evdev codes. */
 private val impliedModifiers =
     listOf(
-        Triple(KeyEvent.META_SHIFT_ON, Keys.KEY_LEFTSHIFT, 54),
-        Triple(KeyEvent.META_CTRL_ON, Keys.KEY_LEFTCTRL, 97),
-        Triple(KeyEvent.META_ALT_ON, Keys.KEY_LEFTALT, 100),
+        Triple(KeyEvent.META_SHIFT_ON, Keys.KEY_LEFTSHIFT, Keys.KEY_RIGHTSHIFT),
+        Triple(KeyEvent.META_CTRL_ON, Keys.KEY_LEFTCTRL, Keys.KEY_RIGHTCTRL),
+        Triple(KeyEvent.META_ALT_ON, Keys.KEY_LEFTALT, Keys.KEY_RIGHTALT),
     )
 
 private val volumeKeys = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)

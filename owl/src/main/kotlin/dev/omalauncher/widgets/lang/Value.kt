@@ -131,7 +131,6 @@ data class Gradient(
 
 /** An arrow function, only ever passed to built-ins like map and filter. */
 class Fn(
-    val arity: Int,
     val call: (List<Value>) -> Value,
 ) : Value {
     override fun toString() = "<fn>"
@@ -165,6 +164,9 @@ fun Value.text(): String =
 
 /** The value as text, or null for no value or [Null]. */
 fun Value?.textOrNull(): String? = this?.takeIf { it != Null }?.toString()
+
+/** An object's fields as text, like a request's headers; empty for anything else. */
+fun Value?.textFields(): Map<String, String> = (this as? Obj)?.fields.orEmpty().mapValues { it.value.toString() }
 
 class WidgetError(
     message: String,

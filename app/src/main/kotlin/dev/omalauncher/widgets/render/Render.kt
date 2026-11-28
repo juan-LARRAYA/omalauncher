@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +44,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -84,9 +86,11 @@ import dev.omalauncher.widgets.runtime.PicturePainter
 import dev.omalauncher.widgets.runtime.WidgetImage
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -95,6 +99,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.onFocusChanged
 import dev.omalauncher.ui.activateKeys
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -104,6 +109,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -123,16 +129,18 @@ import dev.omalauncher.ui.Palette
 import dev.omalauncher.ui.frame
 import dev.omalauncher.ui.holdsKeys
 import dev.omalauncher.ui.keyActivated
-import dev.omalauncher.ui.TerminalView
+import dev.omalauncher.ui.home.TerminalView
+import dev.omalauncher.ui.BrowserView
 import dev.omalauncher.widgets.lang.Action
 import dev.omalauncher.widgets.lang.Builtins
 import dev.omalauncher.widgets.lang.Env
+import dev.omalauncher.widgets.lang.MAX_FPS
 import dev.omalauncher.widgets.lang.Gradient
 import dev.omalauncher.widgets.lang.Lst
 import dev.omalauncher.widgets.lang.Null
 import dev.omalauncher.widgets.lang.Num
 import dev.omalauncher.widgets.lang.Obj
-import dev.omalauncher.ui.TerminalTiles
+import dev.omalauncher.ui.home.TerminalTiles
 import dev.omalauncher.widgets.lang.Str
 import dev.omalauncher.widgets.lang.Value
 import dev.omalauncher.widgets.lang.WNode
@@ -150,6 +158,9 @@ import dev.omalauncher.widgets.lang.textOrNull
 
 /** Whether the home screen is hidden (drawer, full-screen panel); animated widgets stop ticking while it is. */
 val LocalHomeCovered = staticCompositionLocalOf<() -> Boolean> { { false } }
+
+/** Whether a widget screen kept composed is out of sight (see [WidgetScreen]). */
+private val LocalScreenHidden = staticCompositionLocalOf<() -> Boolean> { { false } }
 
 /** Whether an Input's `focus` may take focus: only on a screen the user opened, never on a tile or in a preview. */
 val LocalInputFocus = staticCompositionLocalOf { false }
@@ -179,29 +190,41 @@ fun WidgetContent(
     val density = LocalDensity.current.density
     if (program.animated) FrameClock(inst, LocalHomeCovered.current)
     val bg = program.background
-    Column(
-        modifier
-            .onSizeChanged { inst.setTile(null, null, (it.width / density).toDouble(), (it.height / density).toDouble()) }
-            .then(
-                if (bg != null) {
-                    Modifier.drawBehind {
-                        when (val v = inst.eval(bg, inst.root, "background")) {
-                            is Gradient -> if (program.level >= 10) drawRect(backgroundBrush(v, size, inst))
-                            else -> Builtins.argb(v, inst)?.let { drawRect(Color(it)) }
+    OwnDirection(program.rtl) {
+        Column(
+            modifier
+                .onSizeChanged { inst.setTile(null, null, (it.width / density).toDouble(), (it.height / density).toDouble()) }
+                .then(
+                    if (bg != null) {
+                        Modifier.drawBehind {
+                            when (val v = inst.eval(bg, inst.root, "background")) {
+                                is Gradient -> if (program.level >= 10) drawRect(backgroundBrush(v, size, inst))
+                                else -> Builtins.argb(v, inst)?.let { drawRect(Color(it)) }
+                            }
                         }
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .then(if (insets != null) Modifier.windowInsetsPadding(insets) else Modifier)
-            .padding(inset(program.padding)),
-    ) {
-        CompositionLocalProvider(LocalLongPress provides program.isFace, LocalRipple provides program.isFace) {
-            Nodes(program.root, inst.root, inst, this)
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(if (insets != null) Modifier.windowInsetsPadding(insets) else Modifier)
+                .padding(inset(program.padding)),
+        ) {
+            CompositionLocalProvider(LocalLongPress provides program.isFace, LocalRipple provides program.isFace) {
+                Nodes(program.root, inst.root, inst, this)
+            }
         }
     }
 }
+
+/**
+ * A file's nodes in its own direction, whatever the screen around them has: right to left only when it says so
+ * ([dev.omalauncher.widgets.lang.Program.rtl]), left to right otherwise, as it was made. Its popups follow.
+ */
+@Composable
+private fun OwnDirection(
+    rtl: Boolean,
+    content: @Composable () -> Unit,
+) = CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr, content = content)
 
 /** Whether nodes here take long presses: in screens, apps and faces, not on a tile, where the home screen has them. */
 val LocalLongPress = staticCompositionLocalOf { false }
@@ -226,7 +249,7 @@ internal fun columnHugs(
 
 /**
  * Where a node's onLongPress says it took a long press, so the home screen around a face knows not to open its menu
- * for the same one; see [dev.omalauncher.ui.HomeGrid].
+ * for the same one; see [dev.omalauncher.ui.home.HomeGrid].
  */
 class LongPressClaim {
     /** When the last long press was taken, in uptime milliseconds. */
@@ -241,26 +264,36 @@ class LongPressClaim {
 val LocalLongPressClaim = staticCompositionLocalOf<LongPressClaim?> { null }
 
 /** Widget text, 13sp as widgets were made for, whatever size the launcher's own text is. */
-internal val WidgetMono get() = Mono.copy(fontSize = 13.sp)
+internal val WidgetMono get() = Mono.copy(fontSize = WIDGET_TEXT_SIZE, textAlign = TextAlign.Unspecified)
 
-/** Animated widgets' frame rate: on a 120 Hz screen, twice it costs twice the battery for motion that looks the same. */
-private const val WIDGET_FPS = 60
-
-private const val TICK = 1_000_000_000L / WIDGET_FPS
+private val WIDGET_TEXT_SIZE = 13.sp
 
 /** The widget's screen { } block, filling [modifier]; `screenWidth` and `screenHeight` follow its size. */
 @Composable
 fun WidgetScreen(
     inst: WidgetInstance,
     modifier: Modifier = Modifier,
-) = ScreenNodes(inst, modifier, Modifier.fillMaxSize(), ripple = true)
+    /** Kept while out of sight, as the closed drawer is: its frame clock stops, and its lists go back to their start. */
+    hidden: () -> Boolean = { false },
+) = CompositionLocalProvider(LocalScreenHidden provides hidden) { ScreenNodes(inst, modifier, Modifier.fillMaxSize(), ripple = true) }
 
 /** Extra keys (`keybar "…" { }`): their nodes over the soft keyboard, as wide as there's room for and as tall as they are. */
 @Composable
 fun WidgetKeybar(
     inst: WidgetInstance,
     modifier: Modifier = Modifier,
-) = ScreenNodes(inst, modifier, Modifier.fillMaxWidth(), ripple = false)
+) = ScreenNodes(inst, modifier, Modifier.fillMaxWidth(), ripple = false, keys = true)
+
+/**
+ * The strip above home's prompt bar (`strip "…" { }`, owl 24): its nodes, as wide as home and as tall as they are, or
+ * [vertical], stood up beside the grid in landscape, as tall as home and as wide as they are.
+ */
+@Composable
+fun WidgetStrip(
+    inst: WidgetInstance,
+    vertical: Boolean,
+    modifier: Modifier = Modifier,
+) = ScreenNodes(inst, modifier, if (vertical) Modifier.fillMaxHeight() else Modifier.fillMaxWidth(), ripple = true)
 
 @Composable
 private fun ScreenNodes(
@@ -268,15 +301,19 @@ private fun ScreenNodes(
     modifier: Modifier,
     column: Modifier,
     ripple: Boolean,
+    /** A key bar: its keys keep their places in every language, as a keyboard's do. */
+    keys: Boolean = false,
 ) {
     val nodes = inst.program.screen ?: return
-    if (inst.program.animated) FrameClock(inst) { false }
-    BoxWithConstraints(modifier) {
-        // Set before the nodes compose, so the first frame already has the size instead of null.
-        inst.setScreen(maxWidth.value.toDouble(), maxHeight.value.toDouble())
-        Column(column) {
-            CompositionLocalProvider(LocalLongPress provides true, LocalRipple provides ripple) {
-                Nodes(nodes, inst.root, inst, this)
+    if (inst.program.animated) FrameClock(inst, LocalScreenHidden.current)
+    OwnDirection(inst.program.rtl && !keys) {
+        BoxWithConstraints(modifier) {
+            // Set before the nodes compose, so the first frame already has the size instead of null.
+            inst.setScreen(maxWidth.value.toDouble(), maxHeight.value.toDouble())
+            Column(column) {
+                CompositionLocalProvider(LocalLongPress provides true, LocalRipple provides ripple) {
+                    Nodes(nodes, inst.root, inst, this)
+                }
             }
         }
     }
@@ -286,7 +323,8 @@ private fun ScreenNodes(
  * A frame clock for widgets that read `time`, only while they're on screen ([covered] is false)
  * and something still reads it: a `time` under an `if` that's false, like a backdrop drawn only
  * while music plays, stops it after a few frames, and the next read starts it again. At most
- * [WIDGET_FPS] frames a second, whatever the screen's rate.
+ * [MAX_FPS] frames a second, whatever the screen's rate (on a 120 Hz screen, twice it costs twice the battery for
+ * motion that looks the same), or fewer as the widget's `fps:` asks.
  */
 @Composable
 private fun FrameClock(
@@ -300,21 +338,27 @@ private fun FrameClock(
         // When the next tick is due. A frame up to a quarter of a tick early takes it, so a 60 Hz screen ticks on each
         // frame, 90 Hz on two in three and 120 Hz on every other one.
         var due = start
+        var last = start
         while (true) {
             if (covered()) snapshotFlow { covered() }.first { !it }
-            if (unread >= 3) {
+            // An `every frame` widget moves things each frame, whether or not anything reads `time`.
+            if (unread >= 3 && !inst.runsEachFrame) {
                 inst.awaitTimeRead(start)
                 unread = 0
             }
+            // As often as the widget's fps: asks for now, at most MAX_FPS.
+            val tick = (1e9 / inst.frameRate()).toLong()
             withFrameNanos { now ->
-                if (now < due - TICK / 4) return@withFrameNanos
+                if (now < due - tick / 4) return@withFrameNanos
                 // Behind by more than a tick (covered, or a long frame): the next one is a tick from now.
-                due = if (now - due > TICK) now + TICK else due + TICK
+                due = if (now - due > tick) now + tick else due + tick
                 // Widgets that draw slowly get half the frame rate instead of stalling the home screen.
                 if (inst.slow && frame++ % 2 != 0L) return@withFrameNanos
                 unread = if (inst.timeRead) 0 else unread + 1
                 inst.timeRead = false
                 inst.time = (now - start) / 1e9
+                inst.frame((now - last) / 1e9)
+                last = now
             }
         }
     }
@@ -490,6 +534,16 @@ private fun LazyNodes(
     val slices = nodes.mapIndexed { at, n -> if (n is WNode.For) forSlice(n, at, env, inst) else Slice.One(n) }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    // A screen kept while hidden opens at the start of its lists again, as one composed anew does.
+    val hidden = LocalScreenHidden.current
+    LaunchedEffect(hidden) {
+        snapshotFlow { hidden() }.collect {
+            if (it) {
+                listState.scrollToItem(0)
+                gridState.scrollToItem(0)
+            }
+        }
+    }
     // Listed from the end, it goes back there when its items change: new search results start at the bar, where the best one is.
     if (reverse) {
         // The slices' own key lists: the same lists while nothing changed, so comparing them is cheap.
@@ -539,6 +593,8 @@ private fun Element(
     // A Popup's size and weight are its menu's, in a window of its own: the layout it's in doesn't hold it.
     val mod = common(p, if (el.kind == "Popup") null else parent)
     val sized = SIZING.any { p.has(it) }
+    // A list pulled down past its top runs it (owl 17); only Columns and Grids that scroll have one.
+    val pull = el.handlers["onPull"]?.let { pullToRefresh(it, env, inst) } ?: Modifier
     when (el.kind) {
         "Column" -> {
             val gap = (p.observe("gap")?.num() ?: 4.0).dp
@@ -550,12 +606,12 @@ private fun Element(
                     else -> Alignment.Start
                 }
             if (p.observe("lazy")?.truthy == true) {
-                LazyNodes(el.children, env, inst, mod, null, arrangement.takeIf { p.has("justify") }, alignment, gap, p.observe("reverse")?.truthy == true)
+                LazyNodes(el.children, env, inst, mod.then(pull), null, arrangement.takeIf { p.has("justify") }, alignment, gap, p.observe("reverse")?.truthy == true)
             } else {
                 val hug = columnHugs(inst.program.level, sized, parent is RowScope, parent is ColumnScope && LocalHug.current)
                 HoldingPopups(el, mod, env, inst) { m, children ->
                     Column(
-                        m.then(if (p.observe("scroll")?.truthy == true) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                        m.then(pull).then(if (p.observe("scroll")?.truthy == true) Modifier.scrolls(rememberScrollState()) else Modifier),
                         verticalArrangement = arrangement,
                         horizontalAlignment = alignment,
                     ) { CompositionLocalProvider(LocalHug provides hug) { Nodes(children, env, inst, this) } }
@@ -577,7 +633,9 @@ private fun Element(
                         Nodes(children, env, inst, this)
                     }
                 } else {
-                    Row(m, horizontalArrangement = arr, verticalAlignment = vertical) { Nodes(children, env, inst, this) }
+                    // Sideways, as wide as its nodes, when it scrolls (owl 24): the strip's apps, more than fit.
+                    val scroll = if (p.observe("scroll")?.truthy == true) Modifier.scrolls(rememberScrollState(), sideways = true) else Modifier
+                    Row(m.then(scroll), horizontalArrangement = arr, verticalAlignment = vertical) { Nodes(children, env, inst, this) }
                 }
             }
         }
@@ -585,9 +643,10 @@ private fun Element(
         "Popup" -> PopupNode(el, p, mod, env, inst)
         "Grid" -> {
             val columns = (p.observe("columns")?.num() ?: 2.0).toInt().coerceIn(1, 12)
-            val gap = (p.observe("gap")?.num() ?: 6.0).dp
+            // A negative gap widened each cell instead, past what Compose can measure, which took home down.
+            val gap = inset(p.observe("gap")?.num() ?: 6.0)
             if (p.observe("lazy")?.truthy == true) {
-                LazyNodes(el.children, env, inst, mod, columns, null, Alignment.Start, gap, p.observe("reverse")?.truthy == true)
+                LazyNodes(el.children, env, inst, mod.then(pull), columns, null, Alignment.Start, gap, p.observe("reverse")?.truthy == true)
             } else {
                 Grid(mod, columns, gap) { Nodes(el.children, env, inst, null) }
             }
@@ -736,6 +795,24 @@ private fun Element(
                 TerminalView(term, mod.then(if (sized) Modifier else Modifier.fillMaxSize()))
             }
         }
+        "Browser" -> {
+            val url = p.observe("url")?.takeIf { it != Null }?.toString()
+            // Script off unless the node asks: it's what makes a page able to do anything on its own.
+            val js = p.observe("js")?.truthy == true
+            // A NaN or negative zoom would throw as the page's text size is worked out; 1 is the page's own.
+            val zoom = p.observe("zoom")?.num()?.takeIf { it.isFinite() && it > 0 } ?: 1.0
+            // A URL built from a value still loading waits for it, rather than loading about:blank first.
+            if (url != null) {
+                val page = remember(el, url, js, zoom) { inst.browser(el, url, js, zoom) }
+                BrowserView(
+                    page,
+                    mod.then(if (sized) Modifier else Modifier.fillMaxSize()),
+                    onTitle = el.handlers["onTitle"]?.let { a -> { v: String -> a.run(p.env, listOf(Str(v))) } },
+                    onNavigate = el.handlers["onNavigate"]?.let { a -> { v: String -> a.run(p.env, listOf(Str(v))) } },
+                    onProgress = el.handlers["onProgress"]?.let { a -> { v: Double -> a.run(p.env, listOf(Num(v))) } },
+                )
+            }
+        }
     }
 }
 
@@ -777,6 +854,31 @@ private fun boxAlign(a: String?) =
         "bottomEnd" -> Alignment.BottomEnd
         else -> Alignment.TopStart
     }
+
+/**
+ * A Column's `scroll: true`, or a Row's, [sideways]. Inside something that already scrolls the same way it has no limit
+ * to its height (a Row: its width), and Compose throws on a scroll measured so, which took home down (Play, 1.4.0).
+ * There it's as tall as its rows (as wide as its nodes) and what it's in scrolls, as a `lazy:` one does.
+ */
+private fun Modifier.scrolls(
+    state: ScrollState,
+    sideways: Boolean = false,
+): Modifier =
+    layout { measurable, constraints ->
+        val bounded =
+            when {
+                sideways && !constraints.hasBoundedWidth ->
+                    Constraints.fitPrioritizingHeight(constraints.minWidth, UNBOUNDED_PX, constraints.minHeight, constraints.maxHeight)
+                !sideways && !constraints.hasBoundedHeight ->
+                    Constraints.fitPrioritizingWidth(constraints.minWidth, constraints.maxWidth, constraints.minHeight, UNBOUNDED_PX)
+                else -> constraints
+            }
+        val placeable = measurable.measure(bounded)
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }.then(if (sideways) Modifier.horizontalScroll(state) else Modifier.verticalScroll(state))
+
+/** Taller than any Column and wider than any Row gets, and small enough to fit a Constraints next to any screen's other side. */
+private const val UNBOUNDED_PX = 1 shl 17
 
 private fun padding(v: Value?): PaddingValues? {
     val n = v?.num()
@@ -821,7 +923,8 @@ private fun common(
     if (p.has("offset")) {
         val offset = p.offset(held)
         m =
-            m.offset {
+            // From the left in a right-to-left file too: an offset often follows the finger, whose x counts that way.
+            m.absoluteOffset {
                 val o = offset()
                 IntOffset((o.x * density).toInt(), (o.y * density).toInt())
             }
@@ -960,6 +1063,39 @@ private fun handlers(
                     "horizontal" -> detectHorizontalDragGestures(start, { ended(false) }, { ended(true) }) { change, dx -> move(change, dx, 0f) }
                     "vertical" -> detectVerticalDragGestures(start, { ended(false) }, { ended(true) }) { change, dy -> move(change, 0f, dy) }
                     else -> detectDragGestures(start, { ended(false) }, { ended(true) }) { change, drag -> move(change, drag.x, drag.y) }
+                }
+            }
+    }
+    // Every finger at once, for a game's two thumbs (owl 22): the list of those down, on each change.
+    el.handlers["onTouch"]?.let { a ->
+        m =
+            m.pointerInput(el, p.env) {
+                val starts = HashMap<Long, Offset>()
+                fun dp(v: Float) = Num((v / density).toDouble())
+                try {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val had = starts.isNotEmpty()
+                            val touches = ArrayList<Value>(event.changes.size)
+                            for (c in event.changes) {
+                                if (!c.pressed) {
+                                    starts.remove(c.id.value)
+                                    continue
+                                }
+                                val start = starts.getOrPut(c.id.value) { c.position }
+                                // Its moves are the game's: nothing around it scrolls or swipes with them.
+                                if (c.positionChanged()) c.consume()
+                                touches += Obj(mapOf("id" to Num(c.id.value.toDouble()), "x" to dp(c.position.x), "y" to dp(c.position.y), "startX" to dp(start.x), "startY" to dp(start.y)))
+                            }
+                            // A mouse moving over it with no button down changes nothing.
+                            if (touches.isEmpty() && !had) continue
+                            a.run(p.env, listOf(Lst(touches)))
+                        }
+                    }
+                } finally {
+                    // Gone while fingers were down: none are, any more.
+                    if (starts.isNotEmpty()) a.run(p.env, listOf(Lst(emptyList())))
                 }
             }
     }
@@ -1176,28 +1312,32 @@ private fun TextNode(
     hug: Boolean,
 ) {
     val style = p.observe("style")?.toString()
-    val base =
+    val size =
         when (style) {
-            "huge" -> WidgetMono.copy(fontSize = 44.sp)
-            "title" -> WidgetMono.copy(fontSize = 20.sp)
-            "small", "label" -> WidgetMono.copy(fontSize = 11.sp)
-            else -> WidgetMono
+            "huge" -> 44.sp
+            "title" -> 20.sp
+            "small", "label" -> 11.sp
+            else -> WIDGET_TEXT_SIZE
         }
     val defaultColor: () -> Color = if (style == "muted" || style == "label") ({ Palette.muted }) else ({ Palette.foreground })
     val color = p.color("color", defaultColor)
+    val rtl = p.inst.program.rtl
     val textStyle =
         TextStyle(
             fontFamily = fontFamily(p.observe("font"), p.inst),
-            fontSize = textUnit(p.observe("fontSize")) ?: base.fontSize,
+            fontSize = textUnit(p.observe("fontSize")) ?: size,
             fontWeight = weight(p.observe("fontWeight")) ?: if (p.observe("bold")?.truthy == true) FontWeight.Bold else null,
             letterSpacing = textUnit(p.observe("letterSpacing")) ?: androidx.compose.ui.unit.TextUnit.Unspecified,
             fontStyle = if (p.observe("italic")?.truthy == true) FontStyle.Italic else null,
+            // In a right-to-left file each text is written in its own direction, so a version or a path in it stays
+            // readable, and starts at the right whichever that is.
             textAlign =
                 when (p.observe("align")?.toString()) {
                     "center" -> TextAlign.Center
-                    "end" -> TextAlign.End
-                    else -> TextAlign.Start
+                    "end" -> if (rtl) TextAlign.Left else TextAlign.End
+                    else -> if (rtl) TextAlign.Right else TextAlign.Start
                 },
+            textDirection = if (rtl) TextDirection.Content else TextDirection.Unspecified,
         )
     val pieces = p.observe("spans")
     // Big text stays on one line in narrow tiles instead of breaking mid-word.
@@ -1266,11 +1406,14 @@ private fun PopupNode(
                 "end" -> Alignment.End
                 else -> Alignment.Start
             }
-        Column(
-            (if (framed) mod else Modifier.frame(2.dp, Palette.accent, Palette.background).then(mod).then(if (p.has("padding")) Modifier else Modifier.padding(4.dp))).holdsKeys(),
-            verticalArrangement = Arrangement.spacedBy(gap),
-            horizontalAlignment = align,
-        ) { Nodes(el.children, env, inst, this) }
+        // A popup is a window of its own, which Android lays out left to right whatever the widget runs.
+        OwnDirection(inst.program.rtl) {
+            Column(
+                (if (framed) mod else Modifier.frame(2.dp, Palette.accent, Palette.background).then(mod).then(if (p.has("padding")) Modifier else Modifier.padding(4.dp))).holdsKeys(),
+                verticalArrangement = Arrangement.spacedBy(gap),
+                horizontalAlignment = align,
+            ) { Nodes(el.children, env, inst, this) }
+        }
     }
 }
 
@@ -1289,7 +1432,7 @@ private class NextToAnchor(
         val down = anchorBounds.bottom
         val y = if (above) (if (up >= 0 || down + h > windowSize.height) up else down) else (if (down + h <= windowSize.height || up < 0) down else up)
         return IntOffset(
-            anchorBounds.left.coerceAtMost(windowSize.width - popupContentSize.width).coerceAtLeast(0),
+            (if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left else anchorBounds.right - popupContentSize.width).coerceAtMost(windowSize.width - popupContentSize.width).coerceAtLeast(0),
             y.coerceAtMost(windowSize.height - h).coerceAtLeast(0),
         )
     }
@@ -1313,7 +1456,7 @@ private fun Grid(
         layout(constraints.maxWidth, height) {
             var y = 0
             rows.forEachIndexed { ri, r ->
-                r.forEachIndexed { ci, pl -> pl.place(ci * (cell + g), y) }
+                r.forEachIndexed { ci, pl -> pl.placeRelative(ci * (cell + g), y) }
                 y += heights[ri] + g
             }
         }

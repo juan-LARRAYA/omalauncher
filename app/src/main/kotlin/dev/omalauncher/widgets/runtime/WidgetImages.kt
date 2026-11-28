@@ -21,6 +21,7 @@ internal class WidgetImages(
     private val program: Program,
     private val services: Services,
     private val report: (String) -> Unit,
+    private val retract: (String) -> Unit = {},
 ) {
     /** Where decodes run; set when the widget starts. */
     var scope: CoroutineScope? = null
@@ -88,6 +89,7 @@ internal class WidgetImages(
         // The launcher already holds every app's icon, as snapshot state: reading it redraws once it loads.
         if (src.startsWith("app:")) return services.appIcon(src.removePrefix("app:"))?.let { WidgetImage.Raster(it) }
         if (src.startsWith("icon:")) return services.launcherIcon(src.removePrefix("icon:"))?.let { WidgetImage.Raster(it) }
+        if (src.startsWith("mask:")) return services.launcherMask(src.removePrefix("mask:"))?.let { WidgetImage.Raster(it) }
         // Album art changes with every track: Android holds the current one. Only its wrapper is
         // kept, so asking again for the same art gives the same image and redraws nothing.
         if (src.startsWith("media:")) {
@@ -185,7 +187,9 @@ internal class WidgetImages(
                 Result.success(runCatching { decode(src, file) }.getOrNull())
             } ?: return
         val image = decoded.getOrNull()
-        if (image == null) report(if (remote) "image '$src' couldn't be downloaded, or isn't an image" else "image '$src' couldn't be loaded")
+        val failure = if (remote) "image '$src' couldn't be downloaded, or isn't an image" else "image '$src' couldn't be loaded"
+        // A file a command hadn't written yet, or a download that failed once, is no error once it shows.
+        if (image == null) report(failure) else retract(failure)
         images[src] = image
     }
 
@@ -238,7 +242,7 @@ internal class WidgetImages(
         private const val STREAM_RECHECK_MS = 1_000L
 
         /** Distinct bitmaps kept per widget. */
-        private const val MAX_IMAGES = 32
+        private const val MAX_IMAGES = 64
 
         /** How long an image goes undrawn before a new one may take its place. */
         private const val UNUSED_MS = 2_000L

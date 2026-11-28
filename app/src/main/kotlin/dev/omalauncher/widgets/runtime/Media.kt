@@ -22,12 +22,16 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import dev.omalauncher.apps.AppLabels
+import dev.omalauncher.widgets.lang.Lst
 import dev.omalauncher.widgets.lang.Null
 import dev.omalauncher.widgets.lang.Num
 import dev.omalauncher.widgets.lang.Obj
 import dev.omalauncher.widgets.lang.Str
 import dev.omalauncher.widgets.lang.Value
 import dev.omalauncher.widgets.lang.bool
+import dev.omalauncher.widgets.lang.num
+import dev.omalauncher.widgets.lang.textOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -45,31 +49,51 @@ import kotlinx.coroutines.withContext
 /**
  * Notification access, which the user grants in Android's settings. Android
  * requires it before an app may see other apps' media sessions (android.media),
- * and it lets widgets list notifications (android.notifications). Notifications
- * are only read when a widget asks; see [Notifications].
+ * and it lets widgets list notifications (android.notifications) and icons show
+ * notification dots ([NotificationDots]). The shade itself is only read when a
+ * widget asks; see [Notifications].
  */
 class MediaListener : NotificationListenerService() {
     override fun onListenerConnected() {
         connected = this
+        NotificationDots.connected(this)
         changes.update { it + 1 }
     }
 
     override fun onListenerDisconnected() {
-        if (connected === this) connected = null
+        gone()
         changes.update { it + 1 }
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+    override fun onNotificationPosted(
+        sbn: StatusBarNotification?,
+        rankingMap: RankingMap?,
+    ) {
+        if (sbn != null && rankingMap != null) NotificationDots.posted(this, sbn, rankingMap)
         changes.update { it + 1 }
     }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+    override fun onNotificationRemoved(
+        sbn: StatusBarNotification?,
+        rankingMap: RankingMap?,
+    ) {
+        if (sbn != null) NotificationDots.removed(sbn.key)
         changes.update { it + 1 }
+    }
+
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) {
+        if (rankingMap != null) NotificationDots.ranked(rankingMap)
     }
 
     override fun onDestroy() {
-        if (connected === this) connected = null
+        gone()
         super.onDestroy()
+    }
+
+    private fun gone() {
+        if (connected !== this) return
+        connected = null
+        NotificationDots.disconnected()
     }
 
     companion object {
@@ -164,13 +188,7 @@ class Media(
             art = bitmap?.let { "media:art:${++artSerial}" to it }
         }
         val artSrc = art?.first
-        val app =
-            labels.getOrPut(c.packageName) {
-                runCatching {
-                    val pm = context.packageManager
-                    pm.getApplicationLabel(pm.getApplicationInfo(c.packageName, 0)).toString()
-                }.getOrDefault(c.packageName)
-            }
+        val app = labels[c.packageName]
         return Obj(
             mapOf(
                 "available" to bool(true),
@@ -183,6 +201,11 @@ class Media(
                 "position" to (position?.let { Num(Math.floor(it)) } ?: Null),
                 "duration" to (duration?.let { Num(Math.floor(it)) } ?: Null),
                 "art" to (artSrc?.let(::Str) ?: Null),
+                // What the session lets widgets do besides play, pause and skip (owl 23): seeking, as the notification's
+                // seek bar shows only then; its speed; and the app's own buttons (like, shuffle, skip 30 s).
+                "canSeek" to bool(s != null && s.actions and PlaybackState.ACTION_SEEK_TO != 0L),
+                "speed" to (s?.playbackSpeed?.takeIf { it > 0f }?.let { Num(it.toDouble()) } ?: Null),
+                "actions" to Lst(s?.customActions.orEmpty().map { Obj(mapOf("id" to Str(it.action), "title" to Str(it.name.toString()))) }),
             ),
         )
     }
@@ -263,8 +286,15 @@ class Media(
             .map { withContext(worker) { value() } }
             .distinctUntilChanged()
 
-    /** media("toggle"), "play", "pause", "next", "previous"; without access, opens the setting that grants it. */
-    fun control(command: String) {
+    /**
+     * media("toggle"), "play", "pause", "next", "previous", and (owl 23) media("seek", seconds) from the start,
+     * media("speed", 1.5) and media("action", id) for one of the app's own buttons; without access, opens the setting
+     * that grants it.
+     */
+    fun control(
+        command: String,
+        value: Value? = null,
+    ) {
         if (!granted) {
             openAccessSettings()
             return
@@ -283,6 +313,11 @@ class Media(
             "toggle" -> if (s?.state == PlaybackState.STATE_PLAYING) t.pause() else if (canPlay) play(c) else open(c)
             "next" -> t.skipToNext()
             "previous" -> t.skipToPrevious()
+            // A session that can't seek ignores it, as Android's own seek bar does then.
+            "seek" -> value?.num()?.takeIf { it.isFinite() }?.let { t.seekTo((it.coerceAtLeast(0.0) * 1000).toLong()) }
+            "speed" -> value?.num()?.takeIf { it.isFinite() && it > 0 }?.let { t.setPlaybackSpeed(it.toFloat()) }
+            // By its id, not its place: players swap buttons (like and unlike) between reading the list and the tap.
+            "action" -> s?.customActions?.firstOrNull { it.action == value.textOrNull() }?.let { t.sendCustomAction(it, null) }
             "open" -> open(c)
         }
     }
@@ -347,6 +382,6 @@ class Media(
         runCatching { context.startActivity(detail) }.onFailure { context.startActivity(list) }
     }
 
-    /** App labels by package: the lookup is a binder call, and value() runs every second while playing. */
-    private val labels = HashMap<String, String>()
+    /** Looked up once each, since value() runs every second while playing. */
+    private val labels = AppLabels(context)
 }

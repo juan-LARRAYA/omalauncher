@@ -1,13 +1,13 @@
 package dev.omalauncher.widgets.runtime
 
+import dev.omalauncher.system.changeObserver
+import dev.omalauncher.system.registerNotExported
 import android.app.NotificationManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.content.res.Resources
-import android.database.ContentObserver
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.location.LocationManager
@@ -177,15 +177,6 @@ class Modes(
     /** Emits whenever one of the modes changes, from anywhere: quick settings, a schedule, another app. */
     fun updates(): Flow<Value> =
         callbackFlow {
-            val receiver =
-                object : BroadcastReceiver() {
-                    override fun onReceive(
-                        c: Context,
-                        intent: Intent,
-                    ) {
-                        trySend(Unit)
-                    }
-                }
             val filter =
                 IntentFilter().apply {
                     addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
@@ -195,14 +186,9 @@ class Modes(
                     // Dark theme turning on or off changes the configuration.
                     addAction(Intent.ACTION_CONFIGURATION_CHANGED)
                 }
-            if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED) else context.registerReceiver(receiver, filter)
+            val receiver = context.registerNotExported(filter) { trySend(Unit) }
             // The radios, rotation and brightness send no broadcast an app without permissions may hear; their settings change.
-            val observer =
-                object : ContentObserver(main) {
-                    override fun onChange(selfChange: Boolean) {
-                        trySend(Unit)
-                    }
-                }
+            val observer = changeObserver(main) { trySend(Unit) }
             for (name in listOf(Settings.Global.AIRPLANE_MODE_ON, Settings.Global.WIFI_ON, Settings.Global.BLUETOOTH_ON)) {
                 resolver.registerContentObserver(Settings.Global.getUriFor(name), false, observer)
             }

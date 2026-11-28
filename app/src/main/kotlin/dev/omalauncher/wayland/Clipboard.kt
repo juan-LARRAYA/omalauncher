@@ -7,7 +7,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.webkit.MimeTypeMap
-import dev.omalauncher.readUpTo
+import dev.omalauncher.system.readUpTo
 import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
@@ -19,8 +19,11 @@ private const val TAG = "wl.clipboard"
 /** Text mime types, most preferred first: what we ask a source for, and offer Android's clipboard as. */
 private val TEXT_MIMES = listOf("text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING")
 
-/** Android's clipboard limit is a binder transaction; larger copies stay inside Linux. */
-private const val MAX_MIRROR_BYTES = 512 * 1024
+/**
+ * Android's clipboard limit is a binder transaction (1 MB, shared with the process's other calls); larger copies stay
+ * inside Linux. The text travels as UTF-16, two bytes for each byte of ASCII read here, so this is a quarter of it.
+ */
+private const val MAX_MIRROR_BYTES = 256 * 1024
 
 /** The system clipboard the Wayland selection is mirrored to. */
 interface SystemClipboard {
@@ -151,7 +154,13 @@ class Selection(
             if (bytes.isEmpty() || bytes.size > MAX_MIRROR_BYTES) return@thread
             synchronized(server) {
                 if (this.source !== source) return@thread
-                system.setText(String(bytes, Charsets.UTF_8))
+                // A transaction too large for a busy binder buffer throws here, on a thread nothing else catches on.
+                try {
+                    system.setText(String(bytes, Charsets.UTF_8))
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "the selection didn't fit Android's clipboard", e)
+                    return@thread
+                }
                 stamp = system.stamp()
             }
         }
@@ -296,8 +305,10 @@ class DataOffer(
  */
 class GuestImages(
     private val context: Context,
-    private val dir: File,
+    val dir: File,
     private val guestPath: (File) -> String?,
+    /** How a saved image's name starts, before the time. */
+    private val prefix: String = "clipboard",
 ) {
     /** Copies the image at [uri] into Linux, of type [mime] or else the one its app says; null if it can't be read. */
     fun save(
@@ -307,7 +318,7 @@ class GuestImages(
         val type = mime ?: runCatching { context.contentResolver.getType(uri) }.getOrNull()
         val ext = type?.let(MimeTypeMap.getSingleton()::getExtensionFromMimeType) ?: "img"
         // Several picked at once share a second: numbered after the first.
-        val name = "clipboard-${LocalDateTime.now().format(NAME_TIME)}"
+        val name = "$prefix-${LocalDateTime.now().format(NAME_TIME)}"
         val file = generateSequence(1) { it + 1 }.map { File(dir, if (it == 1) "$name.$ext" else "$name-$it.$ext") }.first { !it.exists() }
         try {
             dir.mkdirs()

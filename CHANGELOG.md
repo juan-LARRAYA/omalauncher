@@ -4,6 +4,354 @@ The most important changes in each release. The Play Store notes for a release
 are in `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
 Dates are when the build was uploaded to Play.
 
+## Unreleased
+
+## 1.12.0 (versionCode 48) – 2026-11-26
+
+- The launcher comes in Arabic and Persian, its first right-to-left languages: its screens, menus
+  and the stock widgets run right to left (owl 27), with home's pages, Linux windows and code left
+  to right as before.
+- omaterminal, the launcher's own terminal, can open terminals instead of foot (style › terminal):
+  typing goes through the phone's keyboard as in any app, and it uses about half the CPU.
+- A Linux window that keeps changing, such as an agent at work, takes about half the CPU to draw;
+  frosted widgets, monochrome icons, 3D scenes and btop/top in Linux cost less, worked out in C.
+- Fix: home could freeze building the drawer or the recent apps strip with a voice agent installed;
+  a widget's http source didn't fetch again when its headers changed.
+
+## 1.11.0 (versionCode 47) – 2026-11-25
+
+- Voice reads replies aloud with Supertonic, natural voices that run on the phone itself: a 145 MB
+  download under reading aloud in the voice settings, ten voices, 31 languages, offline.
+- Voice takes pictures and the clipboard: the paperclip adds a photo or what's copied, and the
+  keyboard's pictures and pasted ones go in while typing, with the next message, said or typed.
+- A Galaxy Z Fold8's inner screen shows two pages (#281).
+- Linux setup no longer stops at pacman-key with "needs to be run as root" on phones whose kernel
+  clears ptrace event messages, such as crDroid 4.14 (#179).
+- Less battery: connected devices share one SSH connection and wait for changes, and Linux's /proc
+  stand-ins are scanned only while something reads them.
+- Fix: a text field on a home tile or full-screen widget could raise the keyboard again after it
+  closed (#237); top in Linux showed 0.0% CPU; a widget that compiled a moment after a failed save
+  stayed invisible.
+
+## 1.10.0 (versionCode 46) – 2026-11-22
+
+- Connected devices: other phones with Omalauncher and Omarchy computers (the Omalauncher plugin)
+  keep widgets, their values, the theme and the background in sync with this phone, over SSH to its
+  Linux on the same network. A device is connected by scanning a code that is good for two minutes;
+  settings › connected devices lists them with what syncs, their latest activity and a pause.
+- The launcher comes in Vietnamese, with a Vietnamese store listing.
+- Fix: crashes from another app's notification with unreadable extras, copying a lot of text in a
+  Linux app, a screen started while a backup or device transfer runs, and widgets with a negative
+  Grid gap, a Shader missing a bracket, a post() header Android won't send or a list nested
+  thousands deep.
+## 1.9.2 (versionCode 45) – 2026-11-22
+
+- Fix: 1.9.0 and 1.9.1 still crashed at each start once a Voice setting (language, voice, speed,
+  send after a pause) had been changed.
+## 1.9.1 (versionCode 44) – 2026-11-22
+
+- Fix: 1.9.0 crashed at each start on phones with Linux and an agent Voice can talk to, in the
+  languages Parakeet knows (English, Portuguese, German and more).
+## 1.9.0 (versionCode 43) – 2026-11-21
+
+- Widgets and owl apps can be changed by voice: a selected tile has Voice's icon next to edit, and
+  the drawer's and recent apps strip's long-press menus have "edit by voice", which opens Voice
+  with the agent told which file to change (appAction("voice"), owl 26).
+- Agents on the phone build an owl app when you ask for an app, a game or a tool, instead of a web page.
+- Fix: searching the store for "now playing" finds now-playing (- and _ count as spaces).
+## 1.8.1 (versionCode 42) – 2026-11-21
+
+- The launcher comes in Turkish and Italian, with Turkish and Italian store listings.
+- Fix: Linux commands no longer keep running at full CPU after Android kills a Linux process under
+  them in the background (its phantom process killer); proot now takes every Linux process with it (#317).
+- Fix: the update check no longer says "couldn't reach the mirrors" until a restart after Android
+  killed a check in the middle of its sync (#322).
+
+## 1.8.0 (versionCode 41) – 2026-11-19
+
+- The app drawer starts with an app store tile: the store is now a widget store and an app store,
+  with the top five apps you haven't installed as big screenshots (launcher("store:apps"), owl 25).
+- Voice can listen with Parakeet, speech recognition running on the phone itself (670 MB download
+  in the voice settings, 25 European languages). It sends on a tap on the orb by default, shows
+  what you say as a draft you can erase, takes "always" as an approval answer, shows Hermes'
+  questions with their choices, and stops saying "one moment" while the agent works. The orb is the
+  theme's accent in every state and tells them apart by how it moves.
+- The launcher comes in French, with a French store listing.
+- A tap on a community theme opens its preview: its terminal colors, light or dark, its wallpapers
+  large and zoomable (#319), and about how much it downloads.
+- Widgets can show the battery of the Bluetooth headphones or speaker media plays on (#318, owl 25).
+- Fix: a widget with a scrolling Row inside another scrolling Row no longer takes the launcher down.
+
+## 1.7.0 (versionCode 40) – 2026-11-17
+
+- Linux can be stopped and started again in settings › linux (#73): stopping ends every Linux app,
+  terminal and agent and the foreground service without deleting anything, and it stays stopped
+  across restarts until you start it there.
+- Files, text and links can be shared to Linux from other Android apps: the share sheet lists it
+  while Linux is installed, and what's shared is saved in ~/Downloads.
+- The recent apps strip above the prompt bar is strip.owl (owl 24), yours to change like the drawer
+  and the key bar: pinned apps, bigger icons, apps left out. Swiping up from it opens the drawer.
+- The launcher comes in Japanese and Ukrainian (#311), each with a store listing.
+- Voice: what you say or type while the agent is still writing stays below what it wrote so far,
+  and Hermes without a provider gets a log in button.
+- Hermes reviewing a shared widget has only its file tools, and installing or updating it no longer
+  leaves 140 to 600 MB of downloads behind.
+- The key bars tick lightly under a finger.
+
+## 1.6.0 (versionCode 39) – 2026-11-15
+
+- Hermes is in the coding agents list (#244): it installs with its own installer (about 2.5 GB),
+  starts with --yolo like on Omarchy, updates with the system update, and can be talked to on the
+  Voice screen.
+- Linux: programs that hard link files work (uv, pnpm, cp -al, git clone --local failed with
+  "Operation not permitted"), replacing a hard-linked file no longer destroys its other copies,
+  and a program in one window can talk to its own background process started from another.
+- The Omarchy themes download is 79 MB instead of 180, and an interrupted download picks up where
+  it stopped.
+- Our widgets animate at half their rate while battery saver is on; a tap or a game in play stays
+  smooth.
+- Fix: a widget with a scrolling Column inside another scrolling Column no longer takes the
+  launcher down (the most reported crash on Play since 1.2.0).
+
+## 1.5.0 (versionCode 38) – 2026-11-14
+
+- The launcher comes in Russian, with the words Russian Android uses, and a Russian store listing.
+- Android apps can take their icons from an installed icon pack such as Arcticons: style › icon
+  pack; monochrome tints the pack's icons in the theme's accent (#120).
+- Settings tells you when a newer Omalauncher is out: from Google Play, with an update button that
+  opens Play's update screen (#190), or for the GitHub build, from GitHub releases, with a link to
+  the release.
+- Settings can show a message from us once, like a contest with a countdown, from
+  announcements.json in the store repo; "don't show news again" turns them off.
+- Owl 23: widgets pick how strong a haptic is (`haptic("light")`, `"medium"`, `"strong"`), seek
+  what's playing (`media("seek", s)`), change its speed and press its notification buttons
+  (#287, #291). now playing's progress bar is a slider where the player allows seeking.
+- Fixes: 3D models no longer flicker where their parts overlap, and one with a long thin sliver no
+  longer runs the launcher out of memory; pacman works again after the app was killed mid-install
+  (#273); the GitHub build's update button no longer crashes on a phone without a browser.
+
+## 1.4.0 (versionCode 37) – 2026-11-12
+
+- Linux commands that look at many files run 2-8x faster with "fast system calls" on (pacman -Qk
+  8x, ls -lR 6x, du 5x, grep -r 3x, git status 2x): a small library inside Linux answers stat,
+  access, readlink, read-only open and similar calls itself instead of stopping for proot each
+  time.
+- Sunset heist: a brake button under the right thumb, and cars bump instead of passing through
+  each other: police, race rivals, the takedown car and parked cars are solid like traffic.
+- Agents building widgets lose fewer turns: owl-check draws a new preview after owl-send changed a
+  state and says which cells the tile has on home. The bundled game examples drop boomtown, sky
+  forge and last outpost.
+- Home no longer redraws for every line a Linux install logs, and typing and drawing do less work.
+- Fixes: AirPods no longer crash the launcher when their link stops.
+
+## 1.3.0 (versionCode 36) – 2026-11-11
+
+- Owl 22 brings 3D: a Canvas `scene(camera)` draws lit, fogged and textured models from cubes,
+  spheres, cylinders, cones, planes, terrain, your own meshes or OBJ files, with vector math for
+  games. `onTouch` sees every finger at once, and a Shader can sample images and take array
+  uniforms. New example apps: sunset heist, a 3D city to drive, run missions in and escape the
+  police, and canyon run, a low-poly flight down an endless canyon; plus boomtown, a city builder,
+  sky forge, a shooter with a hangar of upgrades, and last outpost, tower defense.
+- The store has two sections, widgets and apps; faces are now called full-screen widgets, with a
+  tab of their own in the store.
+- Apps that ask for 60 frames a second keep them however long they take to draw, and widgets that
+  read fixed values draw faster.
+- today, what's new, ntfy and github inbox refresh when their list is pulled down.
+
+## 1.2.0 (versionCode 35) – 2026-11-10
+
+- Owl 21: `android.motion` gives the phone's tilt from the gyroscope and accelerometer, and
+  `every frame { }` runs each frame with `dt`. New example apps: space bounce, a tilt-to-fly
+  arena shooter, and sky raid, a pixel-art plane shooter over five stages.
+- Voice: the orb is a glossy blob in shades of its colour whose edge moves while it listens,
+  speaks or works, more as you talk louder. Replies use the text-to-speech engine picked in
+  Android's settings without a launcher restart, and voice settings say which voice the default
+  is, like "default (Germany)".
+- Linux no longer looks uninstalled after the launcher restarts: the old /tmp is deleted in the
+  background, and while Linux starts, settings and the Linux screen say checking.
+- Fixes: a widget Shader whose loops take over 1000 turns a pixel isn't drawn (the store review
+  turns it away), so it can't freeze the screen; past 256 Wayland clients at once new ones are
+  turned away, so a runaway Linux program can't run the launcher out of memory.
+
+## 1.1.0 (versionCode 34) – 2026-11-10
+
+- Linux commands under proot run 2-30x faster: proot keeps itself and processes making many
+  syscalls on one fast CPU. The Linux screen has a switch for it, on by default, for phones or
+  programs that do better without it.
+- Apps with notifications show a dot on their icon, on home, on folders and in the drawer;
+  Android's own dot settings decide, and it needs notification access. Owl 20: `dot` on the
+  apps of `android.drawer` (#239).
+- The terminal's input can be a normal text field, on by default, so the keyboard's suggestions,
+  glide typing, dictation and clipboard work there: `terminal.keyboard-suggestions`, also in
+  style › terminal (#271). Tapping a suggestion that changes letters already typed corrects the
+  word (#251).
+- Foldables: home stays upright on a cover screen, and the cover and unfolded inner screens can
+  have layouts of their own, as `[cover]` and `[unfolded]` sections in layout.toml (#256, #257,
+  #259).
+- Fixes: turning a phone sideways no longer sends home back to page 1; a notification whose
+  extras can't be read and a layout.toml tile placed past its own columns no longer crash the
+  launcher.
+
+## 1.0.0 (versionCode 33) – 2026-11-08
+
+- Phone folders: folders picked in Android's folder picker at the top of the permissions
+  screen show in Files, where their files can be opened, shared, renamed,
+  deleted and copied or moved to and from Linux; agents reach them with `omalauncher folders`,
+  `ls`, `get` and `put`, and `omalauncher pick` opens Android's file picker. No storage
+  permission: on Android 11+ Linux also has /sdcard, with the files it saved there itself, so
+  what it puts in Download or Documents other apps see.
+- Settings has a permissions screen listing each permission, whether it's on and what uses it.
+- The `phone` command is `omalauncher` now (`phone` still works), with exit codes that say why
+  there is no answer, and more commands: `notify` (a phone notification on its own
+  "agents and scripts" channel), `share` (Android's share sheet for Linux files), `battery`,
+  `version`, and the phone folder commands. It answers in about 35 ms rather than 170.
+- Linux follows the phone's DNS servers, a VPN's included, so tailnet and LAN names resolve;
+  8.8.8.8 and 1.1.1.1 stay the fallback. An edited resolv.conf is left alone.
+- Owl 19: `fps:` says how many frames a second a widget's animation needs; koi, the owl and the
+  controls panel run at 10 to 30 rather than 60, which saves battery while home shows.
+- Home can open on any page, a face too: `home.home-page` in style.toml (#270, #225).
+- Claude Code no longer warns about cross-session messaging on every start in Linux.
+- Fixes: an exited terminal tile stays stopped until tapped (#130); a widget's notification no
+  longer replaces one from before the launcher restarted; an agent whose install finishes
+  after the agents screen closed shows up right away; Voice keeps its log in ~/.cache.
+
+## 0.20.0 (versionCode 31) – 2026-11-05
+
+- Omarchy 4.5: themes and configs come from v4.5.0. Jade Horse and Starship join the themes
+  and Osaka Jade leaves them; whoever has it picked keeps it. The boot intro videos stay out
+  of the download.
+- Coding agents: Qwen Code, MiniMax Code, Kiro CLI, Kilo, Devin CLI, Amp and Command Code, as
+  in Omarchy 4.5's agent list. Voice talks to all of them but Amp (which has no ACP) over ACP,
+  and to Antigravity (`agy acp`) too.
+- Agents install one at a time, as two at once failed on mise's lock; a second one waits
+  ("waiting…"). Removing an agent that's running stops Voice's copy first, or says to close
+  it, instead of seeming to do nothing.
+- Agents and scripts in Linux can ask for the phone's location, calendar and AirPods with
+  `phone location`, `phone calendar [days]` and `phone airpods [control [value]]`, as far as
+  the launcher was already allowed them; nothing asks for a permission. AGENTS.md tells
+  agents what system they're in (Arch under proot, no systemd, pacman/yay and mise, what
+  opens where). `x-www-browser` opens links in Android's browser.
+- Voice does less work while it talks: only the conversation redraws, and the orb animates
+  only while it shows.
+- Fixes: an agent queued to install no longer stays "waiting…" after the Agents screen closes.
+
+## 0.19.0 (versionCode 30) – 2026-11-04
+
+- Browser tiles: a widget or face can show a web page in a tile of its own, drawn by
+  Android's System WebView, https only and only at hosts written in the file, script off
+  unless `js: true`. `onNavigate`, `onTitle` and `onProgress` follow the page and
+  `web("back" | "forward" | "reload" | "stop")` steers it; a page's script waits while
+  the launcher is behind another app or the screen is off (#255).
+- A widget or face can hold the home screen still with `lock: mode == "play"`: while it's
+  true the page turn, the swipe up and the long press stop, and a chip, Back or the widget
+  stopping always give the screen back (#254).
+- An `Input` takes `lines: 6`: what's typed wraps, the field grows up to that many lines and
+  then scrolls, as a chat's message box. With `onSubmit`, Enter sends and Shift+Enter starts
+  a new line (#248).
+- Widgets can show and change AirPods: owl 18's `android.airpods` has each bud's and
+  the case's battery, which buds are in, the listening mode and the settings, read
+  over the AirPods' own link as Apple's devices do, and `airpods(...)` switches
+  noise cancellation, transparency and adaptive and turns Conversation Awareness
+  and the rest on and off; `examples/airpods.owl` shows them. `airpods("request")`
+  from a tap asks for the Bluetooth permission, and only on Android 17 (16 QPR3 on a
+  Pixel), which it needs; elsewhere `supported` is false and nothing asks.
+- Widgets can know roughly where the phone is: owl 18's `android.location` gives an
+  approximate place (a kilometre or two), only once `location("request")` from a tap
+  has allowed it, and only while the widget shows. The bundled today widget has "use my
+  location" for its weather; a typed city still wins.
+- Widgets can show the phone's calendars: owl 18's `android.calendar` lists the next 14
+  days of events, local and synced, each time of a repeating one on its own, without
+  cancelled ones or those you declined, once `calendar("request")` from a tap has
+  allowed it. All-day events run midnight to midnight wherever the phone is, each event
+  has its color, and `calendar("open", e)` opens one in the calendar app.
+  `examples/calendar.owl` shows the next events.
+- Voice talks to Oh My Pi (over ACP) and Pi (over its RPC mode) too.
+- Fixes: a widget command printing hundreds of megabytes no longer runs the launcher out of
+  memory (its output stops at 4 MB); many regex matches in one widget update can't add up to
+  a freeze; Voice no longer crashes in landscape with the keyboard up; a widget's preview is
+  saved off the main thread.
+
+## 0.18.0 (versionCode 29) – 2026-11-01
+
+- Voice talks to Codex (over `codex app-server`), GitHub Copilot, Kimi and Cursor (over ACP)
+  too, besides Claude Code, Grok and OpenCode. Its agent list has every one of them, and
+  picking one that isn't installed installs it, with the install's log and a retry in place of
+  the conversation.
+- Voice has its own settings, from a gear in its top row: the language it listens and reads
+  replies in, the voice for that language and how fast replies are read (1.25x by default).
+  What Voice says itself is in that language too.
+- When the agent says it isn't signed in, Voice offers [ log in ], which opens the agent in a
+  terminal of its own.
+- Voice's orb is a lit disc in the theme's accent, rings leaving it as you speak and a comet
+  circling it while the agent works. On a tablet the conversation is centred and no wider
+  than 560dp.
+- Speech goes online for a language with no offline model, uses a recognizer picked over
+  Google's (such as Transcribro), skips a stand-in one (FUTO Voice Input) for the speech app's
+  own speak-now screen, and understands the three-letter languages Samsung's text-to-speech
+  names.
+- A job's log offers the whole log with a [ whole log ] button.
+- Fixes: a widget preview whose window the system refused to remove and listing apps when a
+  system call fails partway no longer crash the launcher; Voice brought back in a new process
+  finds the agents again.
+
+## 0.17.0 (versionCode 28) – 2026-10-31
+
+- Voice: a spoken conversation with Claude Code, Grok or OpenCode as a launcher screen of its
+  own, opened from the drawer, the AI bar's mic (holding it still dictates) or `omarchy-voice`.
+  Each open starts a new conversation and the last one can be resumed; a type button switches
+  to typing and reading, with nothing said aloud. It speaks and understands the launcher's six
+  languages.
+- The launcher comes in German and Simplified Chinese.
+- Settings offers to make Omalauncher the default home app while it isn't one.
+- today and fetch shrink to 2x2, and on a short or squeezed tile today's date takes one line so
+  the forecast isn't cut off.
+- On a slow tablet the drawer opens without a pause and swiping past a face with shaders runs
+  smoothly.
+- The store side by side opens on the grid's first entry rather than an empty pane.
+
+## 0.16.0 (versionCode 27) – 2026-10-29
+
+- Settings has a language: the phone's, or one the launcher has its text in. A pick brings
+  every open screen back in it, and widgets' `strings { }` and `lang()` follow it too.
+- The launcher comes in Spanish and Brazilian Portuguese (also for phones set to Portugal's),
+  with the drawer, today, fetch, owl and key bar widgets translated. Play installs carry every
+  language, not just the phone's. Indonesian uses the words Android itself does.
+- A Linux job's log keeps up with progress bars instead of piling them up, holds 200 lines,
+  and opens whole when tapped, red only where something went wrong, with [ copy ] for a bug
+  report (#240).
+- pacman installs bubblewrap again, so glycin and the GTK apps needing it upgrade (#243).
+- With frosted glass, the recent apps and the prompt bar frost too, on home, in the landscape
+  rail and over the open drawer.
+- Owl 17: `ws(url)` listens to a WebSocket server, `send()` talks back and `on x each { }`
+  runs for every message; `pin:` on `http`, `post` and `ws` trusts a LAN server's own
+  certificate by its SHA-256; a scrolling Column or Grid takes `onPull` for pull to refresh.
+- Fixes: picking a language no longer opens a terminal; home's long-press menu wraps its
+  buttons instead of cutting the last one off; rendering a theme no longer empties a folder
+  Omarchy's `current/theme` links to.
+
+## 0.15.0 (versionCode 26) – 2026-10-28
+
+- The launcher speaks Indonesian: with the phone set to Indonesian, all of its text, the
+  drawer, the today, fetch and owl widgets and the terminal key bar's spoken key names are
+  in Indonesian.
+- Widgets can carry their text in more than one language: owl 16's
+  `strings { en { ... } id { ... } }`, read as `str.name`, show the phone's language's with
+  English where it has none, and texts can take values. `lang()` is the phone's language for
+  APIs. Widgets recompile when the phone's language changes, and agents publishing a
+  one-language widget are asked whether to add English.
+- Coding agents take the theme as on Omarchy: Claude Code has an Omarchy theme to pick in
+  /theme, Pi starts in it, and OpenCode follows the terminal's colors; running sessions
+  recolor when the theme changes.
+- A widget, face or app added from the store can be removed from its page in the store, and
+  each store always has its installed tab.
+- The empty page right of home's last invites a widget, with create with the agent and browse
+  store, instead of a one-line hint.
+- The store's built-in widgets, a terminal and a tile per coding agent, are one row that
+  scrolls sideways.
+- At a large Android font size, buttons that would squeeze a label to a letter a line go under
+  it, in settings, the style screen and Files' selection bar, and settings' updates scroll with
+  its rows.
+
 ## 0.14.0 (versionCode 25) – 2026-10-27
 
 - Tapping a now-playing widget brings up the player's own screen, like a web app's

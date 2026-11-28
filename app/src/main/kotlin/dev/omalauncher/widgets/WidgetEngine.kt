@@ -1,6 +1,9 @@
 package dev.omalauncher.widgets
 
+import dev.omalauncher.widgets.lang.sha256Hex
+import android.content.ComponentCallbacks
 import android.content.Context
+import android.content.res.Configuration
 import android.os.FileObserver
 import android.util.Log
 import androidx.compose.runtime.derivedStateOf
@@ -11,8 +14,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import dev.omalauncher.system.AppLanguage
 import dev.omalauncher.BuildConfig
-import dev.omalauncher.LauncherData
+import dev.omalauncher.storage.LauncherData
 import dev.omalauncher.Runtime
 import dev.omalauncher.linux.Agent
 import dev.omalauncher.linux.Proot
@@ -31,17 +35,20 @@ import dev.omalauncher.widgets.lang.Json
 import dev.omalauncher.widgets.lang.OwlKind
 import dev.omalauncher.widgets.lang.Program
 import dev.omalauncher.widgets.lang.Source
-import dev.omalauncher.widgets.market.Review
+import dev.omalauncher.widgets.lang.phoneLanguage
 import dev.omalauncher.widgets.market.Shared
 import dev.omalauncher.widgets.runtime.WidgetInstance
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -119,10 +126,12 @@ class WidgetEngine(
             layout.onSave = home::changed
             shortcuts.onSave = home::changed
         }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** Widgets' sources, triggers and posts run here: one that fails on something a widget did mustn't take home down. */
+    private val scope =
+        CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> Log.e("widgets", "a widget's job failed", e) })
     private val services = WidgetServices(context, proot, runtime, scope)
 
-    /** Opens launcher screens ("style" or "themes", "agents", "drawer"); set by the UI. */
+    /** Opens launcher screens ("style" or "themes", "agents", "store" or "store:apps", "drawer"); set by the UI. */
     var launcherAction by services::launcherAction
 
     /** What the drawer's long-press menu does, for appAction(...); set by the UI. */
@@ -130,6 +139,15 @@ class WidgetEngine(
 
     /** The home screen's view, for haptic(); set by the UI. */
     var view by services::view
+
+    /** android.airpods and airpods(...), which ask the activity in front for Bluetooth. */
+    val airpods get() = services.airpods
+
+    /** android.volume and volume(...), whose "request" asks the activity in front for Bluetooth. */
+    val volume get() = services.volume
+
+    /** android.media, and android.modes' Do Not Disturb switch: both need notification access. */
+    val media get() = services.media
 
     /** The store's widgets, and its apps. */
     val market = Market(this, OwlKind.Widget)
@@ -234,6 +252,14 @@ class WidgetEngine(
     var openScreen by mutableStateOf<String?>(null)
 
     /** [name] is a running app, which opens in its own task (OwlAppActivity). */
+    /** Where [name]'s `persist` values are kept: `{"v":1,"savedAt":…,"values":{…}}` (PersistedValues). */
+    fun persistedFile(name: String) = File(stateDir, "$name.json")
+
+    /** [name]'s running instance takes in its persisted values again, written by a linked computer. Main thread. */
+    fun reloadPersisted(name: String) {
+        instances[name]?.reloadPersisted()
+    }
+
     fun isApp(name: String) = instances[name]?.program?.kind == OwlKind.App
 
     /** A running app with its spec, for its activity; null once it's removed or stops compiling. */
@@ -300,7 +326,40 @@ class WidgetEngine(
         keybarShown += if (shown) 1 else -1
     }
 
-    /** On a home page: a widget's tile, or a face; not an app, a panel or the extra keys. */
+    /**
+     * The strip above home's prompt bar: strip.owl, else the stock one, so a strip that's gone or broken still shows the
+     * recent apps. Null while neither compiles.
+     */
+    fun stripSpec(): WidgetSpec? = listOf(STRIP, STOCK_STRIP).firstNotNullOfOrNull { name -> specs.firstOrNull { it.file.name == name && it.kind == OwlKind.Strip && it.program != null } }
+
+    /** The running [stripSpec]; null until it runs. Through specs, which are snapshot state, so home follows a reload. */
+    fun stripInstance(): WidgetInstance? = stripSpec()?.let(::instance)
+
+    /** Whether the strip shows stood up beside the grid, in landscape: `vertical` in `android.strip`. */
+    var stripVertical by mutableStateOf(false)
+
+    private val stripPrefs = LauncherData.prefs(context)
+
+    /**
+     * How tall the strip measured above the bar, and how wide stood up beside the grid, in pixels; -1 until it ever has.
+     * Kept across starts: home's tiles are where they stay from the first frame, however tall the user's strip is.
+     */
+    var stripHeightPx by mutableIntStateOf(stripPrefs.getInt(STRIP_HEIGHT, -1))
+        private set
+    var stripWidthPx by mutableIntStateOf(stripPrefs.getInt(STRIP_WIDTH, -1))
+        private set
+
+    /** The strip measured [px] tall above the bar, or wide stood up [vertical] beside the grid. */
+    fun stripMeasured(
+        vertical: Boolean,
+        px: Int,
+    ) {
+        if (px == if (vertical) stripWidthPx else stripHeightPx) return
+        if (vertical) stripWidthPx = px else stripHeightPx = px
+        stripPrefs.edit().putInt(if (vertical) STRIP_WIDTH else STRIP_HEIGHT, px).apply()
+    }
+
+    /** On a home page: a widget's tile, or a face; not an app, a panel, the extra keys or the strip. */
     fun onHome(spec: WidgetSpec) = spec.kind == OwlKind.Widget || spec.kind == OwlKind.Face
 
     /** The running widget whose screen is open, with its spec (for the title fallback). */
@@ -318,6 +377,44 @@ class WidgetEngine(
         fileName: String,
         page: Int,
     ) = layout.setPage(fileName, page)
+
+    /**
+     * Home moves to [screen] (a foldable's cover screen or unfolded inner screen, or back): the layout's cells and pages
+     * are that screen's from here on, and every widget is on the page it has there, its file's own `page:` where none was
+     * chosen. No file is compiled again. The unfolded screen, the first time it shows once the widgets have loaded,
+     * starts from the main pages side by side, as home showed them there before (see [seedUnfolded]).
+     */
+    fun show(screen: Screen) {
+        val seeding = screen == Screen.UNFOLDED && loaded && !layout.has(screen)
+        if (seeding) seedUnfoldedScreen()
+        if (layout.screen == screen) {
+            if (seeding) repage()
+            return
+        }
+        layout.show(screen)
+        repage()
+    }
+
+    private fun seedUnfoldedScreen() {
+        val main = itemsByPageOn(Screen.MAIN).values.flatten()
+        val minWidth = main.associate { it.key to it.minSize.first }
+        val seed =
+            seedUnfolded(
+                main.map { Triple(it.key, it.page, layout.cell(it.key, Screen.MAIN)) },
+                layout.columnsOf(Screen.MAIN),
+                layout.columnsOf(Screen.UNFOLDED),
+            ) { minWidth[it] ?: 1 }
+        layout.seed(Screen.UNFOLDED, seed)
+    }
+
+    /** Every widget onto the page the layout has for it on the screen shown, else its file's. */
+    private fun repage() {
+        for (i in specs.indices) {
+            val spec = specs[i]
+            val page = layout.pageOn(spec.file.name, spec.program?.page ?: if (spec.isFace) FACE_PAGE else 1)
+            if (spec.page != page) specs[i] = spec.onPage(page)
+        }
+    }
 
     /**
      * The user put [item] where it is: an app they pinned, or a widget with a page chosen on the phone (a store add, a
@@ -370,14 +467,15 @@ class WidgetEngine(
         arrangePages(pages)
     }
 
-    /** Puts [item] on [page]: a widget through its page override, a shortcut in place. */
+    /** Puts [item] on [page] of [screen] (the one shown unless said): a widget through its page override, a shortcut in place. */
     fun moveToPage(
         item: HomeItem,
         page: Int,
+        screen: Screen = layout.screen,
     ) {
         when (item) {
-            is WidgetItem -> placeOnPage(item.key, page)
-            is Shortcut, is Folder -> shortcuts.move(item.key, page)
+            is WidgetItem -> if (screen == layout.screen) placeOnPage(item.key, page) else layout.setPage(item.key, page, screen)
+            is Shortcut, is Folder -> shortcuts.move(item.key, page, screen)
         }
     }
 
@@ -469,10 +567,29 @@ class WidgetEngine(
         val trash = File(dir, ".removed").apply { mkdirs() }
         spec.file.renameTo(File(trash, spec.file.name))
         instances.remove(spec.file.name)?.stop()
+        if (spec.kind == OwlKind.App) dropAppTasks(setOf(spec.file.name))
         if (openScreen == spec.file.name) openScreen = null
         shortcuts.removeOwl(spec)
         specs.remove(spec)
         forget(spec.file.name)
+    }
+
+    /**
+     * Closes the Recents cards of the apps in files [names], which went away or stopped compiling. An app in front
+     * closes itself (OwlAppActivity); one in the background doesn't run, and its card stayed until it was opened again.
+     */
+    private fun dropAppTasks(names: Set<String>) {
+        val hidden = names.filter { (shownApps[it] ?: 0) == 0 }
+        if (hidden.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                for (task in context.getSystemService(android.app.ActivityManager::class.java).appTasks) {
+                    val data = runCatching { task.taskInfo?.baseIntent?.data }.getOrNull() ?: continue
+                    // The task may have gone since it was listed.
+                    if (data.scheme == "owl" && data.schemeSpecificPart in hidden) runCatching { task.finishAndRemoveTask() }
+                }
+            }
+        }
     }
 
     /** A widget file that's gone takes its place, page and saved values along, so a new file of that name starts fresh. */
@@ -482,12 +599,24 @@ class WidgetEngine(
         File(stateDir, "$fileName.secret").delete()
         hashes.remove(fileName)
         File(checkDir, "$fileName.txt").delete()
+        // In line behind what the widget still had to report.
+        writeError(File(dir, fileName), null)
         File(previewDir, "$fileName.png").delete()
         File(previewDir, "$fileName.screen.png").delete()
     }
 
     /** Widgets, pinned apps and folders on [page]. Wrappers compare by spec, so unchanged pages skip recomposition. */
     fun itemsOn(page: Int): List<HomeItem> = itemsByPage[page].orEmpty()
+
+    /**
+     * Home's items by page as [screen] has them, shown or not: a widget on the page the layout keeps for it there, else its
+     * file's; an app or folder on its page there. For layout.toml, which holds every screen; home draws from [itemsOn].
+     */
+    fun itemsByPageOn(screen: Screen): Map<Int, List<HomeItem>> {
+        if (screen == layout.screen) return itemsByPage
+        val widgets = specs.filter(::onHome).map { spec -> WidgetItem(spec.onPage(layout.pageOn(spec.file.name, spec.program?.page ?: if (spec.isFace) FACE_PAGE else 1, screen))) }
+        return (widgets + shortcuts.onGrid(screen)).groupBy { it.page }
+    }
 
     /** Built once per change rather than per call: home asks for every page on each recomposition, and drags ask often. */
     private val itemsByPage by derivedStateOf {
@@ -511,6 +640,9 @@ class WidgetEngine(
     /** Signals a change in [dir], true for a file written there; conflated, so a burst of writes reloads once. */
     private val changes = Channel<Boolean>(Channel.CONFLATED)
 
+    /** The language the widgets were compiled for, which strings { } picks: the phone's at the last reload. */
+    private var language = phoneLanguage()
+
     @Suppress("unused") // Held so it isn't collected, which would stop the events.
     private var observer: FileObserver? = null
 
@@ -526,7 +658,8 @@ class WidgetEngine(
                 dir.mkdirs()
                 checkDir.mkdirs()
                 // Requests from before this start have been given up on: owl-send waits a few seconds at most.
-                inboxDir.deleteRecursively()
+                // The guest can write here: a link in the inbox's place must not take what it points to with it.
+                runCatching { LauncherData.deleteTree(inboxDir) }
                 inboxDir.mkdirs()
                 markets.forEach { it.load() }
             }
@@ -573,8 +706,24 @@ class WidgetEngine(
                 }.also { it.startWatching() }
             launch {
                 snapshotFlow { loaded }.first { it }
-                snapshotFlow { runtime.style.style[Style.COLUMNS] }.collect { layout.regrid(it, pages.map(::itemsOn)) }
+                snapshotFlow { runtime.style.style[Style.COLUMNS] }.collect { layout.regrid(it, itemsByPageOn(Screen.MAIN).values.toList()) }
             }
+            launch {
+                snapshotFlow { loaded }.first { it }
+                snapshotFlow { runtime.style.style[Style.UNFOLDED_COLUMNS] }.collect { layout.regrid(it, itemsByPageOn(Screen.UNFOLDED).values.toList(), Screen.UNFOLDED) }
+            }
+            // A new phone language, or one picked in settings: files with strings { } or lang() compile anew for it.
+            launch { AppLanguage.language.drop(1).collect { changes.trySend(false) } }
+            context.registerComponentCallbacks(
+                object : ComponentCallbacks {
+                    override fun onConfigurationChanged(newConfig: Configuration) {
+                        if (phoneLanguage() != language) changes.trySend(false)
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onLowMemory() = Unit
+                },
+            )
             changes.trySend(false)
             for (written in changes) {
                 // Editors write in several steps (truncate, write, rename); let them finish. Only then: home waits on the
@@ -586,15 +735,31 @@ class WidgetEngine(
         }
     }
 
-    private fun widgetFiles() = dir.listFiles { f -> (!f.name.startsWith(".") || f.name == STOCK_DRAWER || f.name == STOCK_KEYBAR) && f.extension == "owl" }.orEmpty().sortedBy { it.name }
+    private fun widgetFiles() = dir.listFiles { f -> (!f.name.startsWith(".") || f.name == STOCK_DRAWER || f.name == STOCK_KEYBAR || f.name == STOCK_STRIP) && f.extension == "owl" }.orEmpty().sortedBy { it.name }
+
+    /** New files that haven't compiled yet: home placed them at the default size. Main thread. */
+    private val unsized = HashSet<String>()
 
     private suspend fun reload(files: List<File>) {
+        // Compiled for another language, a file's texts would stay in it.
+        val relanguaged = phoneLanguage() != language
+        language = phoneLanguage()
         val old = specs.associateBy { it.file.name }
         // Each file on its own thread: at startup every one compiles, and home waits for them all.
         val parsed =
             withContext(Dispatchers.IO) {
-                files.map { f -> async { old[f.name]?.takeIf { it.stamp == f.lastModified() } ?: compile(f, old[f.name]) } }.awaitAll()
+                files.map { f -> async { old[f.name]?.takeIf { !relanguaged && it.stamp == f.lastModified() } ?: compile(f, old[f.name]) } }.awaitAll()
             }
+        // A new file that didn't compile was placed with no size: to go by; once it compiles, its page places it again, at its size.
+        unsized.retainAll(parsed.mapTo(HashSet()) { it.file.name })
+        for (spec in parsed) {
+            val name = spec.file.name
+            if (spec.program == null) {
+                if (old[name] == null && Screen.entries.none { layout.cell(name, it) != null }) unsized += name
+            } else if (unsized.remove(name) && spec.size != null) {
+                for (screen in Screen.entries) layout.clearCell(name, screen)
+            }
+        }
         val changed = parsed.filter { old[it.file.name] !== it }.map { it.file.name }
         specs.clear()
         specs += parsed.sortedWith(compareBy({ it.page }, { it.order }, { it.file.name }))
@@ -629,6 +794,7 @@ class WidgetEngine(
                     },
                     linux = { linux },
                     foreground = { (shownApps[name] ?: 0) > 0 || openScreen == name || name in shownPanels },
+                    onRetract = { message -> retractError(spec.file, message) },
                 )
             prev?.let(inst::adopt)
             instances[spec.file.name] = inst
@@ -639,6 +805,7 @@ class WidgetEngine(
         if (openScreen?.let { instances[it]?.program?.screen } == null) openScreen = null
         // Stopped first: stopping saves persisted values, which forget() then deletes.
         previous.values.forEach { it.stop() }
+        dropAppTasks(previous.filterValues { it.program.kind == OwlKind.App }.keys.toSet())
         // A file deleted outside the launcher (an agent, rm) frees its spot, so it doesn't come back on top of
         // whatever moved in. Only while running: an empty listing at startup must not wipe the layout.
         if (old.isNotEmpty() && files.isNotEmpty()) {
@@ -680,6 +847,8 @@ class WidgetEngine(
                 parts.getOrNull(1) == "set" -> inst.setState(parts.getOrNull(2).orEmpty(), Json.parseOrText(parts.getOrNull(3).orEmpty()))?.let { "error: $it" } ?: "ok"
                 else -> "error: unknown command '${parts.getOrNull(1).orEmpty()}'"
             }
+        // The picture owl-check has is of the widget before this: without its preview line, the next check asks for a new one.
+        if (reply == "ok") hashes[name]?.let { writeCheck(spec!!.file, it, "ok").join() }
         withContext(Dispatchers.IO) {
             runCatching { writeAtomically(File(inboxDir, "$id.done"), (reply + "\n").toByteArray()) }
         }
@@ -713,14 +882,18 @@ class WidgetEngine(
         val skip =
             when {
                 program.terminal -> "Terminal tiles aren't previewed"
+                program.browser -> "Browser tiles aren't previewed"
                 waitsForLinux(spec) -> "it needs Linux, which isn't installed"
                 !missing[name].isNullOrEmpty() -> "it needs ${missing[name]!!.joinToString(" ")}; install with pacman -S --needed"
                 instance(spec) == null -> "it isn't running"
                 else -> null
             }
-        if (skip != null) return writeCheck(spec.file, hash, "ok", "preview-skipped $hash $skip")
+        if (skip != null) {
+            writeCheck(spec.file, hash, "ok", "preview-skipped $hash $skip")
+            return
+        }
         val inst = instance(spec)!!
-        if (program.kind == OwlKind.App || program.kind == OwlKind.Panel || program.kind == OwlKind.Keybar) return previewView(spec, inst, hash)
+        if (!onHome(spec)) return previewView(spec, inst, hash)
         val cells = tileCells(spec)
         val (w, h) = if (spec.isFace) layout.pagePx(context.resources.displayMetrics) else layout.tilePx(cells, context.resources.displayMetrics)
         previewing += name
@@ -743,7 +916,9 @@ class WidgetEngine(
         // The file may have changed while this rendered; its own preview follows.
         if (hashes[name] != hash) return
         val line = if (ok) shownCells(cells).let { (c, r) -> "preview $hash ${c}x$r ${w}x$h" } else "preview-skipped $hash rendering failed"
-        writeCheck(spec.file, hash, "ok", listOfNotNull(line, screen).joinToString("\n"))
+        // Where home put the tile, which the file's size: only decides the first time.
+        val home = if (spec.isFace) null else layout.cell(name)?.let { "home $hash ${it.x} ${it.y} ${it.w} ${it.h}" }
+        writeCheck(spec.file, hash, "ok", listOfNotNull(line, screen, home).joinToString("\n"))
     }
 
     /** The tile's cells as it's laid out on home, else as the file sizes it; a face's are the whole grid. */
@@ -779,6 +954,7 @@ class WidgetEngine(
                 when (spec.kind) {
                     OwlKind.Panel -> "a panel has no tile"
                     OwlKind.Keybar -> "the terminal key bar has no tile"
+                    OwlKind.Strip -> "the strip has no tile"
                     else -> "an app has no tile"
                 }
         writeCheck(spec.file, hash, "ok", if (ok) "$tile\nscreen $hash ${dm.widthPixels}x${dm.heightPixels}" else "$tile; rendering its screen failed")
@@ -829,7 +1005,7 @@ class WidgetEngine(
                 for (theme in themes) {
                     Palette.apply(theme.colors)
                     val out = File(dir, "${theme.name}/$name${if (n > 0) ".${n + 1}" else ""}.png")
-                    if (spec.kind == OwlKind.App || spec.kind == OwlKind.Panel || spec.kind == OwlKind.Keybar) {
+                    if (!onHome(spec)) {
                         previews.renderScreen(spec, inst, dm.widthPixels, dm.heightPixels, out, ready)
                     } else {
                         previews.render(spec, inst, shownCells(cells), w, h, out, ready)
@@ -855,6 +1031,8 @@ class WidgetEngine(
         // Over a Linux window too, while home is hidden.
         if (spec.kind == OwlKind.Keybar) return keybarShown > 0
         if (!visible) return false
+        // The strip shows with home, the one of strip.owl and the stock strip that home shows.
+        if (spec.kind == OwlKind.Strip) return LauncherStyle.recentApps && stripSpec()?.file?.name == spec.file.name
         // Its screen is open: it's on screen wherever the pages are.
         if (spec.file.name == openScreen) return true
         if (spec.kind == OwlKind.Panel) return spec.file.name in shownPanels || spec.file.name in gesturePanels()
@@ -873,7 +1051,7 @@ class WidgetEngine(
         val stamp = file.lastModified()
         val bytes = runCatching { file.readBytes() }.getOrElse { return broken(file, previous, stamp, it.message ?: "can't read", "") }
         val text = String(bytes)
-        val hash = Review.sha256(bytes)
+        val hash = sha256Hex(bytes)
         hashes[file.name] = hash
         return try {
             val p = Compiler.compile(text)
@@ -881,7 +1059,7 @@ class WidgetEngine(
             // Advice, after the clear and before the check result, so owl-check prints it with the rest.
             for (w in p.warnings) writeError(file, "warning: $w", append = true)
             writeCheck(file, hash, "ok")
-            WidgetSpec(file, p.name, layout.page(file.name) ?: p.page, p.order, p, null, p.size, p.minSize, stamp, p.kind)
+            WidgetSpec(file, p.name, layout.pageOn(file.name, p.page), p.order, p, null, p.size, p.minSize, stamp, p.kind)
         } catch (e: CompileError) {
             broken(file, previous, stamp, Source(text).format(e), hash, OwlKind.of(text))
         } catch (e: RuntimeException) {
@@ -900,7 +1078,7 @@ class WidgetEngine(
     ): WidgetSpec {
         writeError(file, error)
         writeCheck(file, hash, "error")
-        return WidgetSpec(file, file.nameWithoutExtension, previous?.page ?: layout.page(file.name) ?: if (kind == OwlKind.Face) FACE_PAGE else 1, previous?.order ?: 999, null, error, previous?.size, previous?.minSize ?: (1 to 1), stamp, kind)
+        return WidgetSpec(file, file.nameWithoutExtension, previous?.page ?: layout.pageOn(file.name, if (kind == OwlKind.Face) FACE_PAGE else 1), previous?.order ?: 999, null, error, previous?.size, previous?.minSize ?: (1 to 1), stamp, kind)
     }
 
     /** Error files are written in order: a clear must never land after the error that follows it. */
@@ -933,10 +1111,31 @@ class WidgetEngine(
         }
     }
 
+    /** Takes a runtime error that no longer holds out of .errors/<file>.txt, and the file away with its last line. */
+    private fun retractError(
+        file: File,
+        error: String,
+    ) {
+        val target = File(errorDir, file.name + ".txt")
+        scope.launch(errorWriter) {
+            runCatching {
+                if (!target.exists()) return@runCatching
+                val lines = target.readLines()
+                val kept = lines - "runtime: $error"
+                when {
+                    kept.size == lines.size -> Unit
+                    kept.isEmpty() -> target.delete()
+                    else -> target.writeText(kept.joinToString("\n", postfix = "\n"))
+                }
+            }
+        }
+    }
+
     /**
      * Writes .check/<file>.txt for `owl-check`: `sha256 <hash>`, `result ok` or
      * `result error`, and once rendered, `preview <hash> <cells> <pixels>` or
-     * `preview-skipped <hash> <why>`, then `screen <hash> <pixels>` for a screen { }. After the error file, in the same order,
+     * `preview-skipped <hash> <why>`, then `screen <hash> <pixels>` for a screen { } and `home <hash> <x> <y> <w> <h>`
+     * for a tile's cell on home. After the error file, in the same order,
      * so a check that sees the hash also sees that version's errors.
      */
     private fun writeCheck(
@@ -944,9 +1143,9 @@ class WidgetEngine(
         hash: String,
         result: String,
         preview: String? = null,
-    ) {
+    ): Job {
         val text = "sha256 $hash\nresult $result\n" + (preview?.let { "$it\n" } ?: "")
-        scope.launch(errorWriter) {
+        return scope.launch(errorWriter) {
             runCatching { writeAtomically(File(checkDir, "${file.name}.txt"), text.toByteArray()) }
         }
     }
@@ -1012,7 +1211,7 @@ class WidgetEngine(
             path: String,
             target: File,
             policy: Policy,
-        ) = Managed(target, policy) { context.assets.open(path).use { it.readBytes() } }
+        ) = Managed.asset(context, path, target, policy)
 
         val assets = context.assets
         return buildList {
@@ -1020,9 +1219,10 @@ class WidgetEngine(
             for (name in assets.list("widgets/docs").orEmpty()) add(asset("widgets/docs/$name", File(dir, "docs/$name"), Policy.Owned))
             for (name in assets.list("widgets/examples").orEmpty()) add(asset("widgets/examples/$name", File(dir, "examples/$name"), Policy.Seeded))
             for (name in assets.list("widgets").orEmpty().filter { it.endsWith(".owl") }) add(asset("widgets/$name", File(dir, name), Policy.Seeded))
-            // Always as this launcher ships them, whatever became of drawer.owl and keybar.owl.
+            // Always as this launcher ships them, whatever became of drawer.owl, keybar.owl and strip.owl.
             add(asset("widgets/$DRAWER", File(dir, STOCK_DRAWER), Policy.Owned))
             add(asset("widgets/$KEYBAR", File(dir, STOCK_KEYBAR), Policy.Owned))
+            add(asset("widgets/$STRIP", File(dir, STOCK_STRIP), Policy.Owned))
         }
     }
 
@@ -1030,7 +1230,7 @@ class WidgetEngine(
     fun guestManaged(): List<Managed> =
         listOf("AGENTS.md", "CLAUDE.md").map { Managed.text(File(proot.home, it), Policy.Seeded) { AGENT_POINTER } } +
             listOf("owl-check", "owl-send").map { bin ->
-                Managed(File(proot.rootfs, "usr/local/bin/$bin"), Policy.Owned, executable = true) { context.assets.open("$bin.sh").use { it.readBytes() } }
+                Managed.asset(context, "$bin.sh", File(proot.rootfs, "usr/local/bin/$bin"), Policy.Owned, executable = true)
             }
 
     companion object {
@@ -1057,6 +1257,14 @@ class WidgetEngine(
 
         /** The extra keys as this launcher ships them, kept that way: the fallback, and what an edited keybar.owl compares with. */
         const val STOCK_KEYBAR = ".stock-keybar.owl"
+
+        /** The strip of apps above home's prompt bar: the user's to change, like the drawer. */
+        const val STRIP = "strip.owl"
+
+        /** The strip as this launcher ships it, kept that way: the fallback, and what an edited strip.owl compares with. */
+        const val STOCK_STRIP = ".stock-strip.owl"
+        private const val STRIP_HEIGHT = "strip_height_px"
+        private const val STRIP_WIDTH = "strip_width_px"
         private const val TERMINAL_PREFIX = "terminal-"
         private const val AGENT_PREFIX = "agent-"
 
@@ -1068,23 +1276,53 @@ class WidgetEngine(
                 "https://github.com/SimonSchubert/omalauncher, should you need to understand how the launcher works. " +
                 "Make a widget, panel or face only when the user explicitly asks for one: a request is otherwise a script, a file, an app, " +
                 "a document or a service, and the home screen is not where its answer goes. What follows is reference for when a widget or the " +
-                "launcher's look is asked for. " +
+                "launcher's look is asked for.\n\n" +
+                "It's Arch Linux ARM under proot, not a booted system: you are root already (no sudo needed), and there is " +
+                "no systemd (systemctl, services and timers don't work), no cron, no Docker and no kernel modules. A server, " +
+                "bot or gateway keeps running in the background, but only as long as the terminal or window it was started in " +
+                "stays open, and nothing starts it again: run it in the foreground there. An agent's own scheduler is such a " +
+                "program: Hermes's cron jobs and messaging bots only run while a window with Hermes is open. Install " +
+                "packages with pacman or yay, command-line tools with mise. A Chromium that a tool downloads (Playwright, " +
+                "an agent's browser) needs --no-sandbox, as you are root, and its libraries from pacman: nss at-spi2-core " +
+                "libcups libxcomposite libxdamage libxrandr mesa cairo pango. /sdcard is the phone's own storage, but it shows only " +
+                "the files Linux put there itself: save files for the user's other apps in /sdcard/Download or /sdcard/Documents " +
+                "(pictures in /sdcard/Pictures). The user's other files are in the phone folders they let Linux reach, which have " +
+                "no path: `omalauncher folders` lists them, `omalauncher ls`, `get` and `put` list and copy files in and out, and " +
+                "`omalauncher pick` lets the user choose any file on the phone. What the user shares to Linux from another app's " +
+                "share sheet is saved in ~/Downloads, text and links as a shared-<date>-<time>.txt file. xdg-open opens http(s) links in Android's browser; `omarchy-edit <file>` opens a file in the " +
+                "launcher's editor and `omarchy-files [folder]` its file manager; GUI apps (Wayland) open as windows on the launcher.\n\n" +
                 "Home-screen widgets are `.owl` files in " +
                 "~/$GUEST_DIR, written in a small declarative language documented in README.md there (and docs/ next to it); so are apps for the " +
                 "app drawer (`app \"name\" { }`) and panels that swiping up or down on home opens (`panel \"name\" { }`, picked with " +
-                "gestures.swipe-up and gestures.swipe-down in ~/${StyleStore.GUEST_DIR}/style.toml). The app drawer is the panel " +
+                "gestures.swipe-up and gestures.swipe-down in ~/${StyleStore.GUEST_DIR}/style.toml). When the user asks for an " +
+                "app, a game or a tool for the phone, write it as an owl app unless they ask for something else, such as a web page " +
+                "or a Linux program; README.md lists games and other examples to start from. The app drawer is the panel " +
                 "drawer.owl there: to change the drawer, edit it; .stock-drawer.owl is the drawer as this launcher ships it. " +
                 "Likewise keybar.owl (`keybar \"name\" { }`) is the terminal key bar over the soft keyboard while typing in a terminal, " +
-                "and .stock-keybar.owl the bar as shipped. " +
+                "and .stock-keybar.owl the bar as shipped; strip.owl (`strip \"name\" { }`) is the strip of recent apps above home's " +
+                "prompt bar, and .stock-strip.owl the strip as shipped. " +
                 "Saved files show up on the phone within seconds. After saving, run `owl-check <file>`: it prints the errors " +
                 "and the path of a PNG of the tile or view, drawn with live data; look at it to check the layout. " +
-                "examples/ holds more widgets to learn from or move up to use. Scripts, cron jobs and hooks can set a running " +
+                "examples/ holds more widgets to learn from or move up to use. Scripts and hooks can set a running " +
                 "widget's state or refresh it with `owl-send <file> set <state> <value>` and `owl-send <file> refresh`.\n\n" +
                 "The launcher's look (theme, background, tile spacing and borders, corners, the system bars' colors, the " +
                 "terminals' font) is ~/${StyleStore.GUEST_DIR}/${StyleStore.FILE}; ${StyleStore.DEFAULTS} next to it lists every " +
                 "setting with its default and range. Changes show within a second; ${StyleStore.ERRORS} there says what was ignored and why.\n\n" +
                 "Where everything on home is (pages in order, faces, widgets, pinned apps and folders, each tile's cell) is " +
                 "~/${HomeStore.GUEST_DIR}/${HomeStore.FILE}; edit it to move, resize or pin things or reorder pages. " +
-                "docs/home.md in the widgets folder explains it.\n"
+                "docs/home.md in the widgets folder explains it.\n\n" +
+                "The phone's approximate location, its calendar, the AirPods connected to it and its battery are `omalauncher location`, " +
+                "`omalauncher calendar [days]`, `omalauncher airpods` and `omalauncher battery` (JSON; `omalauncher --help` says more), where the " +
+                "launcher was allowed them. `omalauncher notify <title> [text]` puts a notification on the phone, to tell the user something " +
+                "they should know while away, such as a long task being done; `omalauncher share <file>...` opens Android's share sheet for " +
+                "files, to send them on with an app the user picks.\n\n" +
+                "Connected devices (the user's other phones and Omarchy computers with the Omalauncher plugin) keep widgets, their " +
+                "`persist` values, the theme and the background the same as this phone, over SSH on the local network. " +
+                "`omalauncher devices` lists them both ways, with what syncs with each; `omalauncher devices sync <device> theme|background " +
+                "on|off` and `… widget <name> on|off` change that, `omalauncher devices disconnect <device>` forgets one, and " +
+                "`omalauncher devices connect` puts a code on the screen for the user to scan with the other device. Only the user can " +
+                "accept a device, by confirming on the one that scans. `omalauncher-sync call <request>…` sends one request to a " +
+                "device this phone follows and prints its JSON answer (`omalauncher-sync --help` lists them: its widgets, a widget's " +
+                "file or values, its theme…); `--device=<name>` picks one when there are several.\n"
     }
 }
