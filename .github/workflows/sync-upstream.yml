@@ -75,7 +75,7 @@ jobs:
 
       - name: "Tests (a failure stops here, nothing is published)"
         if: steps.merge.outputs.ok == 'yes'
-        run: ./gradlew :owl:test :app:testDebugUnitTest
+        run: ./gradlew :owl:test :app:testFossDebugUnitTest
 
       - name: Build and sign
         if: steps.merge.outputs.ok == 'yes'
@@ -87,11 +87,11 @@ jobs:
           # The launcher writes this tag at start: it's how the update tile knows what really runs.
           tag="v${{ steps.ahead.outputs.up }}-juan.$(date +%Y%m%d%H%M)"
           echo "TAG=$tag" >> "$GITHUB_ENV"
-          ./gradlew :app:assembleRelease -PreleaseTag="$tag"
+          ./gradlew :app:assembleFossRelease -PreleaseTag="$tag"
           echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/juan.jks"
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$apksigner" sign --ks "$RUNNER_TEMP/juan.jks" --ks-key-alias juan --ks-pass env:KS_PASS --key-pass env:KS_PASS \
-            --out omalauncher-juan.apk app/build/outputs/apk/release/app-release.apk
+            --out omalauncher-juan.apk app/build/outputs/apk/foss/release/app-foss-release.apk
           "$apksigner" verify --print-certs omalauncher-juan.apk | head -3
           rm -f "$RUNNER_TEMP/juan.jks"
 
