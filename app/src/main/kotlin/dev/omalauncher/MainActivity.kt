@@ -26,7 +26,7 @@ import dev.omalauncher.ui.BrowserPages
 import dev.omalauncher.ui.ImagePicker
 import dev.omalauncher.ui.WidgetAsks
 import dev.omalauncher.ui.Palette
-import dev.omalauncher.ui.SettingsPage
+import dev.omalauncher.ui.settings.SettingsPage
 import dev.omalauncher.theme.Style
 import dev.omalauncher.ui.KeyIndicated
 import dev.omalauncher.ui.LauncherDirection
