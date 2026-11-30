@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_control_label">Control del teléfono para el agente</string>
+    <string name="phone_control_description">Permite que el agente de Linux abra apps, lea la pantalla y toque, sólo desde este teléfono (127.0.0.1) y con una clave secreta. Se apaga acá en cualquier momento. Los pagos y los borrados piden confirmación explícita.</string>
+</resources>
