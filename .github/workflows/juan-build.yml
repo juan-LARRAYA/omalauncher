@@ -2,7 +2,7 @@ name: juan-build
 
 on:
   push:
-    branches: [juan]
+    branches: [juan, accesibilidad-mvp]
   workflow_dispatch:
 
 permissions:
